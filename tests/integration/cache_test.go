@@ -139,6 +139,7 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 
 	actual, err := cacheC.Get[int](key)
 	require.Nil(t, err)
+	require.NotNil(t, actual)
 	assert.Equal(t, val, *actual)
 }
 
