@@ -331,9 +331,18 @@ func (this *Paxos[TOp, TRes]) BootstrapFromExisting() error {
 	this.logger.Info("Bootstrapping individual partitions", "partitions", partitions)
 
 	if partitions != nil {
+		// Use a WaitGroup to block until all partitions are pulled
+		var wg sync.WaitGroup
+		wg.Add(partitions.Cardinality())
+
 		for partition := range partitions.Iter() {
-			go this.BootstrapPartitionFromExisting(partition)
+			go func() {
+				this.BootstrapPartitionFromExisting(partition)
+				wg.Done()
+			}()
 		}
+
+		wg.Wait()
 	}
 
 	this.logger.Info("Bootstrapped from existing!")

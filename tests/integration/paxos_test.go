@@ -173,9 +173,8 @@ func TestBootstrapPartitionFromExistingRecoversData(t *testing.T) {
 
 	require.Nilf(t, discoveryB.ExchangeWith(discoveryA.Address, true), "discoveryB failed to exchange with discoveryA!")
 
+	// Wil pull existing partitions
 	require.Nilf(t, paxosB.BootstrapFromExisting(), "paxosB failed to bootstrap from existing!")
-
-	require.Nilf(t, paxosB.BootstrapPartitionFromExisting(partition), "Failed to bootstrap partition from existing!")
 	
 	// Set ProcessOperation after we've made the partition
 	node, err := paxosB.GetPartition(partition)

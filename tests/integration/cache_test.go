@@ -170,6 +170,7 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 
 	actual, err := cacheC.Get[int](key)
 	require.Nil(t, err)
+	require.NotNil(t, actual)
 	assert.Equal(t, valA, *actual)
 
 	require.Nil(t, cacheA.Shutdown())
@@ -178,5 +179,6 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 
 	actual, err = cacheB.Get[int](key)
 	require.Nil(t, err)
+	require.NotNil(t, actual)
 	assert.Equal(t, valB, *actual)
 }
