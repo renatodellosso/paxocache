@@ -141,3 +141,42 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 	require.Nil(t, err)
 	assert.Equal(t, val, *actual)
 }
+
+func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
+	cacheA := paxocache.NewCache().
+																			WithBasePath(t.TempDir()).
+																			WithLogger(tests.SilentLogger())
+
+	require.Nil(t, cacheA.Init())
+
+	cacheB := paxocache.NewCache().
+																			WithBasePath(t.TempDir()).
+																			WithLogger(tests.SilentLogger()).
+																			WithKnownHost(cacheA.GetAddress())
+
+	require.Nil(t, cacheB.Init())
+
+	cacheC := paxocache.NewCache().
+																			WithBasePath(t.TempDir()).
+																			WithLogger(tests.SilentLogger()).
+																			WithKnownHost(cacheA.GetAddress())
+	require.Nil(t, cacheC.Init())
+
+	key := "key"
+	valA := 123
+	valB := 321
+
+	require.Nil(t, cacheA.Set(key, &valA))
+
+	actual, err := cacheC.Get[int](key)
+	require.Nil(t, err)
+	assert.Equal(t, valA, *actual)
+
+	require.Nil(t, cacheA.Shutdown())
+
+	require.Nil(t, cacheC.Set(key, &valB))
+
+	actual, err = cacheB.Get[int](key)
+	require.Nil(t, err)
+	assert.Equal(t, valB, *actual)
+}
