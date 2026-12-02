@@ -4,7 +4,9 @@ import (
 	"log/slog"
 	paxocache "paxocache/src"
 	"paxocache/tests"
+	"slices"
 	"testing"
+	"time"
 
 	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/stretchr/testify/assert"
@@ -119,11 +121,30 @@ func TestBootstrapPartitionFromExistingWorks(t *testing.T) {
 	partition := "test"
 
 	assert.Nil(t, paxosA.BootstrapPartitionForCluster(partition))
-	// assert.Nil(t, paxosB.BootstrapPartitionFromExisting(partition))
 
-	partitions := paxosB.GetPartitions()
-	require.NotNil(t, partitions)
-	assert.ElementsMatch(t, []string{partition}, partitions.ToSlice())
+	// Wait for B to receive commit (might be after the initial value is chosen on A)
+	
+	expected := []string{partition}
+	timeout := time.Second
+	wait := time.Millisecond
+	success := false
+
+	for timeout > 0 {
+		time.Sleep(wait)
+		timeout -= wait
+		wait *= 2
+
+		partitions := paxosB.GetPartitions()
+		require.NotNil(t, partitions)
+		if slices.Equal(expected, partitions.ToSlice()) {
+			success = true
+			break
+		}
+	}
+
+	if !success {
+		t.Fail()
+	}
 }
 
 func TestBootstrapPartitionFromExistingRecoversData(t *testing.T) {
