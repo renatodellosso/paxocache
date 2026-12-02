@@ -51,7 +51,7 @@ jobs:
           cache: true
 
       - name: Test
-        run: go test -count=10 -timeout=5m -race ./...
+        run: go test -count=25 -timeout=5m -race ./...
 
   benchmark:
     name: Benchmark (${{ matrix.os }})

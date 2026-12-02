@@ -1,2 +1,2 @@
-# Paxocache: Distribute In-Memory Caching
+# Paxocache: Distributed In-Memory Caching
 
