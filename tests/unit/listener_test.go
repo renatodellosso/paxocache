@@ -55,9 +55,12 @@ func TestListenerDoesNotOverridePortWhenProvided(t *testing.T) {
 		Port: port,
 	}
 
-	err := listener.Listen()
+	t.Cleanup(func() {
+		listener.Listener.Close()
+	})
 
-	assert.Nil(t, err)
+	err := listener.Listen()
+	assert.NoError(t, err)
 	assert.Equal(t, port, listener.Port)
 }
 
