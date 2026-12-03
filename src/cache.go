@@ -155,7 +155,8 @@ func (this *Cache) Get[T any](key string) (*T, error) {
 	}
 
 	// We might read as the partition is initting, so we use a timeout
-	timeout := 100 * time.Millisecond
+	// TODO: Find a way to differentiate 'not initted yet' from 'doesn't exist'
+	timeout := 8 * time.Millisecond
 	wait := time.Millisecond
 
 	raw := partition.GetState()
@@ -168,8 +169,9 @@ func (this *Cache) Get[T any](key string) (*T, error) {
 		raw = partition.GetState()
 	}
 
+	// No value
 	if raw == "" {
-		return nil, errors.New("State is \"\", should be JSON of value!")
+		return nil, nil
 	}
 
 	var state T
