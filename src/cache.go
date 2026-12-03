@@ -2,9 +2,11 @@ package paxocache
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 	"uuid"
 
 	mapset "github.com/deckarep/golang-set/v3"
@@ -142,7 +144,7 @@ func (this *Cache) Get[T any](key string) (*T, error) {
 	if err != nil {
 		// We don't have the partition locally in memory, try to pull or recover it
 		err := this.paxos.BootstrapPartition(key)
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrPartitionAlreadyInitted) {
 			return nil, err
 		}
 
@@ -152,10 +154,22 @@ func (this *Cache) Get[T any](key string) (*T, error) {
 		}
 	}
 
+	// We might read as the partition is initting, so we use a timeout
+	timeout := 100 * time.Millisecond
+	wait := time.Millisecond
+
 	raw := partition.GetState()
 
+	for raw == "" && timeout > 0 {
+		time.Sleep(wait)
+		timeout -= wait
+		wait *= 2
+
+		raw = partition.GetState()
+	}
+
 	if raw == "" {
-		return nil, nil
+		return nil, errors.New("State is \"\", should be JSON of value!")
 	}
 
 	var state T

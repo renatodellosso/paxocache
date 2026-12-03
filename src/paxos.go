@@ -361,7 +361,10 @@ func (this *Paxos[TOp, TRes]) BootstrapPartition(partition string) error {
 func (this *Paxos[TOp, TRes]) initLocalPartition(partition string, pulled *PaxosCoreData[TOp, TRes], ifNew func() error, markInitted bool, defaultLeader *string) (error, *HttpPaxosClient[TOp, TRes], *PaxosNode[TOp, TRes]) {
 	if this.HasPartitionCloned(partition) {
 		this.logger.Error("Tried to init already-initted partition", "partition", partition)
-		return errors.New("Partition already initted locally: " + partition), nil, nil
+		return &PaxosError{
+			PAXOS_ERROR_PARTITION_ALREADY_INITTED,
+			partition,
+		}, nil, nil
 	}
 	
 	if !this.TryReservePartitionForCreation(partition) {
