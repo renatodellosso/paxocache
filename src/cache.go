@@ -156,7 +156,7 @@ func (this *Cache) Get[T any](key string) (*T, error) {
 
 	// We might read as the partition is initting, so we use a timeout
 	// TODO: Find a way to differentiate 'not initted yet' from 'doesn't exist'
-	timeout := 8 * time.Millisecond
+	timeout := 16 * time.Millisecond
 	wait := time.Millisecond
 
 	raw := partition.GetState()
