@@ -4,6 +4,7 @@ import (
 	paxocache "paxocache/src"
 	"paxocache/tests"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -137,10 +138,13 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 
 	require.Nil(t, cacheB.Set(key, &val))
 
-	actual, err := cacheC.Get[int](key)
-	require.Nil(t, err)
-	require.NotNil(t, actual)
-	assert.Equal(t, val, *actual)
+	require.Eventually(t, func() bool {
+		actual, err := cacheC.Get[int](key)
+
+		require.Nil(t, err)
+
+		return actual != nil && *actual == val
+	}, time.Second, 5 * time.Millisecond)
 }
 
 func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
@@ -169,17 +173,23 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 
 	require.Nil(t, cacheA.Set(key, &valA))
 
-	actual, err := cacheC.Get[int](key)
-	require.Nil(t, err)
-	require.NotNil(t, actual)
-	assert.Equal(t, valA, *actual)
+	require.Eventually(t, func() bool {
+		actual, err := cacheC.Get[int](key)
+
+		require.Nil(t, err)
+
+		return actual != nil && *actual == valA
+	}, time.Second, 5 * time.Millisecond)
 
 	require.Nil(t, cacheA.Shutdown())
 
 	require.Nil(t, cacheC.Set(key, &valB))
 
-	actual, err = cacheB.Get[int](key)
-	require.Nil(t, err)
-	require.NotNil(t, actual)
-	assert.Equal(t, valB, *actual)
+	require.Eventually(t, func() bool {
+		actual, err := cacheB.Get[int](key)
+
+		require.Nil(t, err)
+
+		return actual != nil && *actual == valB
+	}, time.Second, 5 * time.Millisecond)
 }

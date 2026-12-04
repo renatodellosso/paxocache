@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 	"uuid"
 
 	mapset "github.com/deckarep/golang-set/v3"
@@ -154,20 +153,7 @@ func (this *Cache) Get[T any](key string) (*T, error) {
 		}
 	}
 
-	// We might read as the partition is initting, so we use a timeout
-	// TODO: Find a way to differentiate 'not initted yet' from 'doesn't exist'
-	timeout := 16 * time.Millisecond
-	wait := time.Millisecond
-
 	raw := partition.GetState()
-
-	for raw == "" && timeout > 0 {
-		time.Sleep(wait)
-		timeout -= wait
-		wait *= 2
-
-		raw = partition.GetState()
-	}
 
 	// No value
 	if raw == "" {
