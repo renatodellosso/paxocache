@@ -17,7 +17,7 @@ const PAXOS_PROPOSE_ROUTE = "/cache/propose"
 // Allow 5 slots before pool changes take effect
 const POOL_DELAY = 5
 
-const TIMEOUT = 60 * time.Second
+const TIMEOUT = 120 * time.Second
 const INITIAL_POLL_DELAY = time.Millisecond
 
 type PoolChange int
