@@ -10,6 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const TIMEOUT = time.Second
+const INITIAL_WAIT = 5 * time.Millisecond
+
 func TestCacheInits(t *testing.T) {
 	cache := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
@@ -78,7 +81,7 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 		require.Nil(t, err)
 
 		return err == nil && val != nil && *val == expectedA
-	}, time.Second, 5 * time.Millisecond)
+	}, TIMEOUT, INITIAL_WAIT)
 
 	// B -> A
 	require.Nil(t, cacheB.Set(key, &expectedB))
@@ -89,7 +92,7 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 		require.Nil(t, err)
 
 		return err == nil && val != nil && *val == expectedB
-	}, time.Second, 5 * time.Millisecond)
+	}, TIMEOUT, INITIAL_WAIT)
 }
 
 func TestCacheCreatingPartitionClonesItOnOtherNodes(t *testing.T) {
@@ -148,7 +151,7 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 		require.Nil(t, err)
 
 		return actual != nil && *actual == val
-	}, time.Second, 5 * time.Millisecond)
+	}, TIMEOUT, INITIAL_WAIT)
 }
 
 func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
@@ -183,7 +186,7 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 		require.Nil(t, err)
 
 		return actual != nil && *actual == valA
-	}, time.Second, 5 * time.Millisecond)
+	}, TIMEOUT, INITIAL_WAIT)
 
 	require.Nil(t, cacheA.Shutdown())
 
@@ -195,5 +198,5 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 		require.Nil(t, err)
 
 		return actual != nil && *actual == valB
-	}, time.Second, 5 * time.Millisecond)
+	}, TIMEOUT, INITIAL_WAIT)
 }
