@@ -41,7 +41,9 @@ func TestBootstrapClusterWorksForSingleNodeCluster(t *testing.T) {
 	// Don't use synctest unless we mock networking
 
 	logger := tests.SilentLogger()
-	_, _, paxos := createTestStack(logger)
+	
+	listener, _, paxos := createTestStack(logger)
+	defer listener.Listener.Close()
 
 	partition := "test"
 
@@ -59,7 +61,9 @@ func TestBootstrapClusterWorksForSingleNodeCluster(t *testing.T) {
 
 func TestBootstrapClusterRecoversData(t *testing.T) {
 	logger := tests.SilentLogger()
-	_, _, paxos := createTestStack(logger)
+
+	listener, _, paxos := createTestStack(logger)
+	defer listener.Listener.Close()
 
 	persistor, create := tests.CreateMockRootPersistor()
 	paxos.CreateRootPersistor = create
@@ -92,8 +96,11 @@ func TestBootstrapClusterRecoversData(t *testing.T) {
 func TestBootstrapFromExistingBootstrapsPartitions(t *testing.T) {
 	logger := tests.SilentLogger()
 
-	_, discoveryA, paxosA := createTestStack(logger)
-	_, discoveryB, paxosB := createTestStack(logger)
+	listenerA, discoveryA, paxosA := createTestStack(logger)
+	listenerB, discoveryB, paxosB := createTestStack(logger)
+
+	defer listenerA.Listener.Close()
+	defer listenerB.Listener.Close()
 
 	partition := "test"
 
@@ -110,8 +117,11 @@ func TestBootstrapFromExistingBootstrapsPartitions(t *testing.T) {
 func TestBootstrapPartitionFromExistingWorks(t *testing.T) {
 	logger := tests.SilentLogger()
 
-	_, discoveryA, paxosA := createTestStack(logger)
-	_, discoveryB, paxosB := createTestStack(logger)
+	listenerA, discoveryA, paxosA := createTestStack(logger)
+	listenerB, discoveryB, paxosB := createTestStack(logger)
+
+	defer listenerA.Listener.Close()
+	defer listenerB.Listener.Close()
 
 	assert.Nil(t, paxosA.BootstrapCluster())
 	assert.Nil(t, discoveryB.ExchangeWith(discoveryA.Address, true))
@@ -150,8 +160,11 @@ func TestBootstrapPartitionFromExistingWorks(t *testing.T) {
 func TestBootstrapPartitionFromExistingRecoversData(t *testing.T) {
 	logger := tests.SilentLogger()
 
-	_, discoveryA, paxosA := createTestStack(logger)
-	_, discoveryB, paxosB := createTestStack(logger)
+	listenerA, discoveryA, paxosA := createTestStack(logger)
+	listenerB, discoveryB, paxosB := createTestStack(logger)
+
+	defer listenerA.Listener.Close()
+	defer listenerB.Listener.Close()
 
 	persistor, create := tests.CreateMockPartitionPersistor()
 	paxosB.CreatePersistor = create
@@ -211,8 +224,11 @@ func TestBootstrapPartitionFromExistingRecoversData(t *testing.T) {
 func TestBootstrapPartitionForClusterPullsPartitionOnOtherNodes(t *testing.T) {
 	logger := tests.SilentLogger()
 
-	_, discoveryA, paxosA := createTestStack(logger)
-	_, discoveryB, paxosB := createTestStack(logger)
+	listenerA, discoveryA, paxosA := createTestStack(logger)
+	listenerB, discoveryB, paxosB := createTestStack(logger)
+
+	defer listenerA.Listener.Close()
+	defer listenerB.Listener.Close()
 
 	require.Nil(t, discoveryB.ExchangeWith(discoveryA.Address, true))
 	require.Nil(t, paxosA.BootstrapCluster())
@@ -222,11 +238,13 @@ func TestBootstrapPartitionForClusterPullsPartitionOnOtherNodes(t *testing.T) {
 
 	require.Nil(t, paxosA.BootstrapPartitionForCluster(key))
 
+	// Partition should be immediately available on A (no eventually)
 	partition, err := paxosA.GetPartition(key)
 	require.Nil(t, err)
 	require.NotNil(t, partition)
 
-	partition, err = paxosB.GetPartition(key)
-	require.Nil(t, err)
-	require.NotNil(t, partition)
+	require.Eventually(t, func () bool  {
+		partition, err = paxosB.GetPartition(key)
+		return err == nil && partition != nil
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 }

@@ -4,10 +4,14 @@ import (
 	"log/slog"
 	"os"
 	paxocache "paxocache/src"
+	"time"
 
 	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/stretchr/testify/mock"
 )
+
+const TIMEOUT = time.Second
+const INITIAL_WAIT = 5 * time.Millisecond
 
 type Dummy struct {
 	// Must be uppercase to be serialized into JSON

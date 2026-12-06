@@ -4,16 +4,12 @@ import (
 	paxocache "paxocache/src"
 	"paxocache/tests"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const TIMEOUT = time.Second
-const INITIAL_WAIT = 5 * time.Millisecond
-
-// Defer cache shutdown, since garbage collection doesn't stop unreachable goroutines 
+// Defer cache shutdown, since garbage collection doesn't stop unreachable goroutines
 // and thus we have to manually stop the HTTP server
 
 func TestCacheInits(t *testing.T) {
@@ -90,7 +86,7 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 		require.Nil(t, err)
 
 		return err == nil && val != nil && *val == expectedA
-	}, TIMEOUT, INITIAL_WAIT)
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 
 	// B -> A
 	require.Nil(t, cacheB.Set(key, &expectedB))
@@ -101,7 +97,7 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 		require.Nil(t, err)
 
 		return err == nil && val != nil && *val == expectedB
-	}, TIMEOUT, INITIAL_WAIT)
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 }
 
 func TestCacheCreatingPartitionClonesItOnOtherNodes(t *testing.T) {
@@ -166,7 +162,7 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 		require.Nil(t, err)
 
 		return actual != nil && *actual == val
-	}, TIMEOUT, INITIAL_WAIT)
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 }
 
 func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
@@ -205,7 +201,7 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 		require.Nil(t, err)
 
 		return actual != nil && *actual == valA
-	}, TIMEOUT, INITIAL_WAIT)
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 
 	require.Nil(t, cacheA.Shutdown())
 
@@ -217,5 +213,5 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 		require.Nil(t, err)
 
 		return actual != nil && *actual == valB
-	}, TIMEOUT, INITIAL_WAIT)
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 }
