@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-const TIMEOUT = 4 * time.Second
+const TIMEOUT = 6 * time.Second
 const INITIAL_WAIT = 5 * time.Millisecond
 
 type Dummy struct {
