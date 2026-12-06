@@ -207,6 +207,7 @@ func (this *Cache) SyncWith(host string) error {
 	return this.paxos.discovery.ExchangeWith(host, true)
 }
 
+// Make sure to shutdown the cache so the HTTP server closes
 func (this *Cache) Shutdown() error {
 	this.logger.Info("Shutting down...")
 

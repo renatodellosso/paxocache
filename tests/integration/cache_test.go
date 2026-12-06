@@ -13,12 +13,17 @@ import (
 const TIMEOUT = time.Second
 const INITIAL_WAIT = 5 * time.Millisecond
 
+// Defer cache shutdown, since garbage collection doesn't stop unreachable goroutines 
+// and thus we have to manually stop the HTTP server
+
 func TestCacheInits(t *testing.T) {
 	cache := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
 																			WithLogger(tests.SilentLogger())
 
 	assert.Nil(t, cache.Init())
+	defer cache.Shutdown()
+
 	assert.NotNil(t, cache.GetAddress())
 }
 
@@ -28,6 +33,7 @@ func TestCacheGetNonExisting(t *testing.T) {
 																			WithLogger(tests.SilentLogger())
 
 	require.Nil(t, cache.Init())
+	defer cache.Shutdown()
 
 	val, err := cache.Get[any]("test")
 
@@ -41,6 +47,7 @@ func TestCacheSetAndGet(t *testing.T) {
 																			WithLogger(tests.SilentLogger())
 
 	require.Nil(t, cache.Init())
+	defer cache.Shutdown()
 
 	key := "test"
 	expected := 123
@@ -60,6 +67,7 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 																			WithLogger(tests.SilentLogger())
 
 	require.Nil(t, cacheA.Init())
+	defer cacheA.Shutdown()
 
 	cacheB := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
@@ -67,6 +75,7 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 																			WithKnownHost(cacheA.GetAddress())
 
 	require.Nil(t, cacheB.Init())
+	defer cacheB.Shutdown()
 
 	key := "test"
 	expectedA := 123
@@ -101,6 +110,7 @@ func TestCacheCreatingPartitionClonesItOnOtherNodes(t *testing.T) {
 																			WithLogger(tests.SilentLogger())
 
 	require.Nil(t, cacheA.Init())
+	defer cacheA.Shutdown()
 
 	cacheB := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
@@ -108,6 +118,7 @@ func TestCacheCreatingPartitionClonesItOnOtherNodes(t *testing.T) {
 																			WithKnownHost(cacheA.GetAddress())
 
 	require.Nil(t, cacheB.Init())
+	defer cacheB.Shutdown()
 
 	key := "key"
 	val := 123
@@ -124,6 +135,7 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 																			WithLogger(tests.SilentLogger())
 
 	require.Nil(t, cacheA.Init())
+	defer cacheA.Shutdown()
 
 	cacheB := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
@@ -131,12 +143,15 @@ func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
 																			WithKnownHost(cacheA.GetAddress())
 
 	require.Nil(t, cacheB.Init())
+	defer cacheB.Shutdown()
 
 	cacheC := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
 																			WithLogger(tests.SilentLogger()).
 																			WithKnownHost(cacheA.GetAddress())
+
 	require.Nil(t, cacheC.Init())
+	defer cacheC.Shutdown()
 
 	require.Nil(t, cacheA.Shutdown())
 
@@ -160,6 +175,7 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 																			WithLogger(tests.SilentLogger())
 
 	require.Nil(t, cacheA.Init())
+	defer cacheA.Shutdown()
 
 	cacheB := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
@@ -167,12 +183,15 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 																			WithKnownHost(cacheA.GetAddress())
 
 	require.Nil(t, cacheB.Init())
+	defer cacheB.Shutdown()
 
 	cacheC := paxocache.NewCache().
 																			WithBasePath(t.TempDir()).
 																			WithLogger(tests.SilentLogger()).
 																			WithKnownHost(cacheA.GetAddress())
+
 	require.Nil(t, cacheC.Init())
+	defer cacheC.Shutdown()
 
 	key := "key"
 	valA := 123
