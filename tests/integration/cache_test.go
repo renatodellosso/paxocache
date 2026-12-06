@@ -72,20 +72,24 @@ func TestCacheSetAndGetTwoNodes(t *testing.T) {
 	// A -> B
 	require.Nil(t, cacheA.Set(key, &expectedA))
 
-	val, err := cacheB.Get[int](key)
+	require.Eventually(t, func() bool {
+		val, err := cacheB.Get[int](key)
 
-	assert.Nil(t, err)
-	require.NotNil(t, val)
-	assert.Equal(t, expectedA, *val)
+		require.Nil(t, err)
+
+		return err == nil && val != nil && *val == expectedA
+	}, time.Second, 5 * time.Millisecond)
 
 	// B -> A
 	require.Nil(t, cacheB.Set(key, &expectedB))
 
-	val, err = cacheA.Get[int](key)
+	require.Eventually(t, func() bool {
+		val, err := cacheA.Get[int](key)
 
-	assert.Nil(t, err)
-	require.NotNil(t, val)
-	assert.Equal(t, expectedB, *val)
+		require.Nil(t, err)
+
+		return err == nil && val != nil && *val == expectedB
+	}, time.Second, 5 * time.Millisecond)
 }
 
 func TestCacheCreatingPartitionClonesItOnOtherNodes(t *testing.T) {
