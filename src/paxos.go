@@ -476,7 +476,11 @@ func (this *Paxos[TOp, TRes]) GetPartitions() mapset.Set[string] {
 	return res
 }
 
+// Do not lock partitions beforehand!
 func (this *Paxos[TOp, TRes]) GetLocalPartitions() mapset.Set[string] {
+		this.partitionMutex.RLock()
+		defer this.partitionMutex.RUnlock()
+
 	return mapset.NewSet(slices.Collect(maps.Keys(this.partitions))...)
 }
 
