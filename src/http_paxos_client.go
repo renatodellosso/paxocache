@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -83,7 +84,7 @@ func (this *HttpPaxosClient[TOp, TRes]) withFrom(payload any) WithFrom[any] {
 func (this *HttpPaxosClient[TOp, TRes]) PostWithLeadershipFallback(url string, path string, payload any, result any) (int, error) {
 	status, err := this.client.Post(url, path, payload, result)
 
-	if _, ok := errors.AsType[*net.OpError](err); ok {
+	if _, ok := errors.AsType[*net.OpError](err); ok || errors.Is(err, io.EOF) {
 		// Recipient is shutdown, take leadership
 		err = this.node.TryTakeLeadership(TIMEOUT)
 		if err != nil {
