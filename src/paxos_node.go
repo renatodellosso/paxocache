@@ -39,6 +39,7 @@ type PaxosNode[TOp comparable, TRes any] struct {
 	ProcessOperation func(op TOp, prev TRes) TRes
 	onCommit func(op TOp, from string)
 
+	hasCachedState bool
 	CachedSlot uint64
 	CachedState TRes
 }
@@ -609,17 +610,24 @@ func (this *PaxosNode[TOp, TRes]) GetState() TRes {
 	}
 
 	expectedSlot := this.CachedSlot
-	for slot := this.CachedSlot; slot <= this.HighestSlot; slot++ {
+	slot := this.CachedSlot
+	if this.hasCachedState {
+		expectedSlot++
+		slot++
+	}
+	
+	for ; slot <= this.HighestSlot; slot++ {
 		if slot > expectedSlot {
 			break
 		}
-		expectedSlot++
 
 		val, ok := this.Chosen[slot]
 		if !ok {
 			break
 		}
 		
+		expectedSlot++
+
 		if val.Type == ChosenSlotOperation {
 			res = this.ProcessOperation(val.Operation, res)
 		}
@@ -628,6 +636,7 @@ func (this *PaxosNode[TOp, TRes]) GetState() TRes {
 	if expectedSlot > 0 {
 		this.CachedSlot = expectedSlot - 1
 		this.CachedState = res
+		this.hasCachedState = true
 	}
 
 	return res
