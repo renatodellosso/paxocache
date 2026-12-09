@@ -222,7 +222,10 @@ func (this *PaxosServer[TOp, TRes]) HandlePropose(ctx RequestContext[ProposePayl
 		return
 	}
 	
-	if node.Leader != node.Id {
+	node.mutex.Lock()
+	isLeader := node.Leader == node.Id
+	node.mutex.Unlock()
+	if !isLeader {
 		// Not the leader, forward request
 		err := node.client.Propose(payload.Type, payload.Val)
 
