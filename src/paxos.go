@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"time"
 
 	mapset "github.com/deckarep/golang-set/v3"
 )
@@ -61,8 +60,8 @@ type Paxos[TOp comparable, TRes any] struct {
 
 	logger *slog.Logger
 
-	reservedInittingPartitions mapset.Set[string]
-	reservedInittingPartitionsMutex sync.Mutex
+	reservedInittingPartitions map[string]chan struct{}
+	reservedInittingPartitionsMutex sync.RWMutex
 
 	inittedPartitions mapset.Set[string]
 	inittedPartitionsMutex sync.RWMutex
@@ -84,7 +83,7 @@ func NewPaxos[TOp comparable, TRes any](logger *slog.Logger, discovery *ServerDi
 		CreateRootPersistor: createRootPersistor,
 		CreatePersistor: createPersistor,
 		logger: logger,
-		reservedInittingPartitions: mapset.NewSet[string](),
+		reservedInittingPartitions: make(map[string]chan struct{}),
 		inittedPartitions: mapset.NewSet[string](),
 	}
 
@@ -166,6 +165,11 @@ func (this *Paxos[TOp, TRes]) createRootNode(data *PaxosPersistentData[Partition
 		this.logger.Debug("Partition was committed", "partition", op.Partition, "exists", exists)
 
 		if !exists {
+			if !this.TryReservePartitionForCreation(op.Partition) {
+				this.WaitForPartitionToInit(op.Partition)
+				return
+			}
+			
 			this.initLocalPartition(op.Partition, nil, nil, true, &from)
 		}
 	}
@@ -357,7 +361,7 @@ func (this *Paxos[TOp, TRes]) BootstrapPartition(partition string) error {
 	return this.BootstrapPartitionForCluster(partition)
 }
 
-// Reserves and creates a partition locally. Doesn't handle joining or pulling, but does handle recovery.
+// Reserves and creates a partition locally. Doesn't handle joining or pulling, but does handle recovery. Reserve the partition beforehand
 func (this *Paxos[TOp, TRes]) initLocalPartition(partition string, pulled *PaxosCoreData[TOp, TRes], ifNew func() error, markInitted bool, defaultLeader *string) (error, *HttpPaxosClient[TOp, TRes], *PaxosNode[TOp, TRes]) {
 	if this.HasPartitionCloned(partition) {
 		this.logger.Error("Tried to init already-initted partition", "partition", partition)
@@ -365,10 +369,6 @@ func (this *Paxos[TOp, TRes]) initLocalPartition(partition string, pulled *Paxos
 			PAXOS_ERROR_PARTITION_ALREADY_INITTED,
 			partition,
 		}, nil, nil
-	}
-	
-	if !this.TryReservePartitionForCreation(partition) {
-		return this.BlockUntilPartitionIsInitted(partition), nil, nil
 	}
 
 	this.logger.Debug("Initializing partition locally", "partition", partition)
@@ -419,6 +419,14 @@ func (this *Paxos[TOp, TRes]) BootstrapPartitionForCluster(partition string) err
 			partition,
 		})
 	}
+
+	if !this.TryReservePartitionForCreation(partition) {
+		success := this.WaitForPartitionToInit(partition)
+		if !success {
+			return errors.New("Waited for partition to init, but init failed!")
+		}
+		return nil
+	}
 	
 	err, _, _ := this.initLocalPartition(partition, nil, ifNew, true, nil)
 
@@ -432,6 +440,18 @@ func (this *Paxos[TOp, TRes]) BootstrapPartitionForCluster(partition string) err
 
 // Pulls and locally creates one partition
 func (this *Paxos[TOp, TRes]) BootstrapPartitionFromExisting(partition string) error {
+	// Don't re-bootstrap a partition
+	if this.WaitForPartitionToInit(partition) {
+		// Partition initted by other thread
+		return nil
+	}
+
+	for !this.TryReservePartitionForCreation(partition) {
+		if this.WaitForPartitionToInit(partition) {
+			return nil
+		}
+	}
+
 	this.logger.Debug("Bootstrapping partition from existing", "id", this.discovery.Address, "partition", partition)
 
 	var pulled PaxosCoreData[TOp, TRes]
@@ -443,12 +463,12 @@ func (this *Paxos[TOp, TRes]) BootstrapPartitionFromExisting(partition string) e
 	_, err := this.client.Get(leader,  PAXOS_PULL_ROUTE + "/" + partition, nil, &pulled)
 
 	if err != nil {
+		this.UnreservePartition(partition)
 		return err
 	}
 
 	err, client, node := this.initLocalPartition(partition, &pulled, nil, false, nil)
 	if err != nil {
-		this.UnreservePartition(partition)
 		return err
 	}
 
@@ -538,48 +558,66 @@ func (this *Paxos[TOp, TRes]) GetPartition(partition string) (*PaxosNode[TOp, TR
 	return paxosPartition.node, nil
 }
 
+func (this *Paxos[TOp, TRes]) IsPartitionReserved(partition string) bool {
+	this.reservedInittingPartitionsMutex.RLock()
+	defer this.reservedInittingPartitionsMutex.RUnlock()
+
+	_, ok := this.reservedInittingPartitions[partition]
+	return ok
+}
+
+func (this *Paxos[TOp, TRes]) IsPartitionInitted(partition string) bool {
+	this.inittedPartitionsMutex.RLock()
+	defer this.inittedPartitionsMutex.RUnlock()
+
+	return this.inittedPartitions.ContainsOne(partition)
+}
+
+// Waits for a partition to init. Returns whether the partition was created. Returns false is partition is unreserved.
+func (this *Paxos[TOp, TRes]) WaitForPartitionToInit(partition string) bool {
+	this.reservedInittingPartitionsMutex.Lock()
+	channel, ok := this.reservedInittingPartitions[partition]
+	this.reservedInittingPartitionsMutex.Unlock()
+
+	if ok {
+		// Wait for channel to close
+		<-channel
+	}
+
+	return this.HasPartitionCloned(partition)
+}
+
 // Returns success
 func (this *Paxos[TOp, TRes]) TryReservePartitionForCreation(partition string) bool {
+	// Lock reservations first so the partition can't unreserve while we're checking
 	this.reservedInittingPartitionsMutex.Lock()
 	defer this.reservedInittingPartitionsMutex.Unlock()
 
-	success := !this.reservedInittingPartitions.ContainsOne(partition)
-	this.reservedInittingPartitions.Add(partition)
+	if this.IsPartitionInitted(partition) {
+		return false
+	}
+
+	_, exists := this.reservedInittingPartitions[partition]
+	if !exists {
+		this.reservedInittingPartitions[partition] = make(chan struct{})
+	}
 	
-	return success
+	return !exists
 }
 
 func (this *Paxos[TOp, TRes]) MarkPartitionInitted(partition string) {
 	this.inittedPartitionsMutex.Lock()
-	defer this.inittedPartitionsMutex.Unlock()
-
 	this.inittedPartitions.Add(partition)
+	this.inittedPartitionsMutex.Unlock()
+
+	// Not a deadlock with reserving since we already unlocked inittedPartitions
+	this.UnreservePartition(partition)
 }
 
 func (this *Paxos[TOp, TRes]) UnreservePartition(partition string) {
 	this.reservedInittingPartitionsMutex.Lock()
 	defer this.reservedInittingPartitionsMutex.Unlock()
 
-	this.reservedInittingPartitions.Remove(partition)
-}
-
-func (this *Paxos[TOp, TRes]) BlockUntilPartitionIsInitted(partition string) error {
-	timeout := TIMEOUT
-	delay := INITIAL_POLL_DELAY
-
-	for timeout > 0 {
-		this.inittedPartitionsMutex.RLock()
-		complete := this.inittedPartitions.ContainsOne(partition)
-		this.inittedPartitionsMutex.RUnlock()
-
-		if complete {
-			return nil
-		}
-
-		time.Sleep(delay)
-		timeout -= delay
-		delay *= 2
-	}
-
-	return errors.New("Timeout expired waiting for partition to finish bootstrapping")
+	close(this.reservedInittingPartitions[partition])
+	delete(this.reservedInittingPartitions, partition)
 }

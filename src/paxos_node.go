@@ -37,6 +37,7 @@ type PaxosNode[TOp comparable, TRes any] struct {
 	PendingAcceptances map[uint64]PendingSlot[TOp]
 
 	ProcessOperation func(op TOp, prev TRes) TRes
+	// Mutex is NOT locked while this runs!
 	onCommit func(op TOp, from string)
 
 	hasCachedState bool
@@ -442,7 +443,6 @@ func (this *PaxosNode[TOp, TRes]) ReceiveAccept(from string, ballot Ballot, succ
 
 func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 	this.mutex.Lock()
-	defer this.mutex.Unlock()
 
 	this.logger.Debug("ReceiveCommit", "id", this.Id, "partition", this.Partition, "from", from, "slot", slot)
 
@@ -465,7 +465,10 @@ func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 		this.logger.Error("ReceiveCommit", "id", this.Id, "partition", this.Partition, "from", from, "slot", slot, "error", err)
 	}
 
-	if slot.Type == ChosenSlotOperation && this.onCommit != nil {
+	runOnCommit := slot.Type == ChosenSlotOperation && this.onCommit != nil
+	this.mutex.Unlock()
+
+	if runOnCommit {
 		this.onCommit(slot.Operation, from)
 	}
 }
