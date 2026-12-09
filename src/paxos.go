@@ -457,14 +457,30 @@ func (this *Paxos[TOp, TRes]) BootstrapPartitionFromExisting(partition string) e
 	var pulled PaxosCoreData[TOp, TRes]
 
 	this.rootNode.mutex.Lock()
-	leader := this.rootNode.Leader
+	pool := this.rootNode.GetPoolForSlot(this.rootNode.HighestSlot)
 	this.rootNode.mutex.Unlock()
 
-	_, err := this.client.Get(leader,  PAXOS_PULL_ROUTE + "/" + partition, nil, &pulled)
-
-	if err != nil {
+	if pool == nil {
 		this.UnreservePartition(partition)
-		return err
+		return errors.New("Indeterminate pool for root!")
+	}
+
+	successfulPull := false
+	for _, node := range pool.ToSlice() {
+		if node == this.rootNode.Id {
+			continue
+		}
+
+		_, err := this.client.Get(node,  PAXOS_PULL_ROUTE + "/" + partition, nil, &pulled)
+		if err == nil {
+			successfulPull = true
+			break
+		}
+	}
+
+	if !successfulPull {
+		this.UnreservePartition(partition)
+		return errors.New("Failed pulling from every node in pool!")
 	}
 
 	err, client, node := this.initLocalPartition(partition, &pulled, nil, false, nil)
