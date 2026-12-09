@@ -19,6 +19,8 @@ type Listener struct {
 	Port       uint64
 	Token      string
 	Logger *slog.Logger
+	// Store server so we kill existing connections on shutdown
+	server *http.Server
 
 	// DO NOT ACCESS BEFORE CALLING .Listen()!
 	Listener net.Listener
@@ -89,8 +91,10 @@ func (this *Listener) Listen() error {
 	// Separate mux to allow multiple services
 	this.mux = http.NewServeMux()
 
+	this.server = &http.Server{Handler: this.mux}
+
 	go func() {
-		err := http.Serve(listener, this.mux)
+		err := this.server.Serve(listener)
 
 		if err != nil {
 			this.Logger.Error("Error when starting serving", "error", err)

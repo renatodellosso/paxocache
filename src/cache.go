@@ -211,7 +211,7 @@ func (this *Cache) SyncWith(host string) error {
 func (this *Cache) Shutdown() error {
 	this.logger.Info("Shutting down...")
 
-	err := this.listener.Listener.Close()
+	err := this.listener.server.Close()
 	return err
 }
 
