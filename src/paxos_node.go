@@ -615,7 +615,11 @@ func (this *PaxosNode[TOp, TRes]) GetState() TRes {
 		}
 		expectedSlot++
 
-		val := this.Chosen[slot]
+		val, ok := this.Chosen[slot]
+		if !ok {
+			break
+		}
+		
 		if val.Type == ChosenSlotOperation {
 			res = this.ProcessOperation(val.Operation, res)
 		}
