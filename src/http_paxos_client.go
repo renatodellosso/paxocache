@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"time"
 )
 
@@ -78,10 +80,31 @@ func (this *HttpPaxosClient[TOp, TRes]) withFrom(payload any) WithFrom[any] {
 	}
 }
 
+func (this *HttpPaxosClient[TOp, TRes]) PostWithLeadershipFallback(url string, path string, payload any, result any) (int, error) {
+	status, err := this.client.Post(url, path, payload, result)
+
+	if _, ok := errors.AsType[*net.OpError](err); ok {
+		// Recipient is shutdown, take leadership
+		err = this.node.TryTakeLeadership(TIMEOUT)
+		if err != nil {
+			return http.StatusBadRequest, err
+		}
+
+		this.node.mutex.Lock()
+		leader := this.node.Leader
+		this.node.mutex.Unlock()
+
+		return this.PostWithLeadershipFallback(leader, path, payload, result)
+	}
+
+	return status, err
+}
+
 func (this *HttpPaxosClient[TOp, TRes]) Prepare(ballot Ballot) {
 	send := func(host string) {
 		var res PromisePayload[TOp]
 		
+		// Just regular Post. We prepare as part of elections, so we don't want to fallback to a new election
 		status, err := this.client.Post(host, this.prefix + PAXOS_PREPARE_ROUTE + "/" + this.node.Partition, this.withFrom(ballot), &res)
 		if err != nil {
 			this.logger.Error("Error on Prepare from client", "id", this.node.Id, "partition", this.node.Partition, "host", host, "error", err.Error())
@@ -130,6 +153,7 @@ func (this *HttpPaxosClient[TOp, TRes]) RequestAcceptance(slot Slot[TOp]) {
 func (this *HttpPaxosClient[TOp, TRes]) Commit(slot Slot[TOp]) {
 	send := func(host string) {
 		var res any
+		// No leadership fallback. We're targeting a specific node and it's not the leader
 		_, err := this.client.Post(host, this.prefix + PAXOS_COMMIT_ROUTE + "/" + this.node.Partition, this.withFrom(slot), &res)
 		if err != nil {
 			this.logger.Error("Error on Commit from client", "id", this.node.Id, "partition", this.node.Partition, "host", host, "error", err.Error())
@@ -145,7 +169,7 @@ func (this *HttpPaxosClient[TOp, TRes]) Join(from string) error {
 	}
 
 	var expectedJoinSlot uint64
-	_, err := this.client.Post(this.node.Leader, this.prefix + PAXOS_JOIN_ROUTE + "/" + this.node.Partition, WithFrom[any]{
+	_, err := this.PostWithLeadershipFallback(this.node.Leader, this.prefix + PAXOS_JOIN_ROUTE + "/" + this.node.Partition, WithFrom[any]{
 		From: from,
 		Val: nil,
 	}, &expectedJoinSlot)
@@ -189,7 +213,7 @@ func (this *HttpPaxosClient[TOp, TRes]) Propose(slotType ChosenSlotType, val any
 	this.node.mutex.Unlock()
 
 	var res bool
-	_, err = this.client.Post(leader, this.prefix + PAXOS_PROPOSE_ROUTE + "/" + partition, ProposePayload{
+	_, err = this.PostWithLeadershipFallback(leader, this.prefix + PAXOS_PROPOSE_ROUTE + "/" + partition, ProposePayload{
 		Type: slotType,
 		Val: json.RawMessage(raw),
 	}, &res)

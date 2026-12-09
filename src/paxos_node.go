@@ -150,12 +150,12 @@ func (this *PaxosCoreData[TOp, TRes]) GetPoolForSlot(slot uint64) mapset.Set[str
 		return nil
 	}
 
-	prevPool := this.GetPoolForSlot(slot - POOL_DELAY)
+	prevPool := this.GetPoolForSlot(slot - 1)
 	if prevPool == nil {
 		return nil
 	}
 
-	prevSlot, ok := this.Chosen[slot-POOL_DELAY]
+	prevSlot, ok := this.Chosen[slot - POOL_DELAY]
 	if !ok {
 		return nil
 	}
