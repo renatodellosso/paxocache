@@ -8,8 +8,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 )
+
+const RETRIES = 2
+const BACKOFF = 10 * time.Millisecond
 
 // Must export fields for JSON to serialize them!
 
@@ -52,6 +56,17 @@ type ProposePayload struct {
 	Val json.RawMessage
 }
 
+func isServerClosedIdle(err error) bool {
+    urlErr, ok := errors.AsType[*url.Error](err)
+    return ok && urlErr.Err != nil &&
+        urlErr.Err.Error() == "http: server closed idle connection"
+}
+
+func isConnectionError(err error) bool {
+	_, ok := errors.AsType[*net.OpError](err)
+	return ok || errors.Is(err, io.EOF) || isServerClosedIdle(err)
+}
+
 func (this *HttpPaxosClient[TOp, TRes]) forEachRecipient(includeAll bool, slot uint64, f func(string)) {
 	var recipients []string
 
@@ -84,7 +99,7 @@ func (this *HttpPaxosClient[TOp, TRes]) withFrom(payload any) WithFrom[any] {
 func (this *HttpPaxosClient[TOp, TRes]) PostWithLeadershipFallback(url string, path string, payload any, result any) (int, error) {
 	status, err := this.client.Post(url, path, payload, result)
 
-	if _, ok := errors.AsType[*net.OpError](err); ok || errors.Is(err, io.EOF) {
+	if isConnectionError(err) {
 		// Recipient is shutdown, take leadership
 		err = this.node.TryTakeLeadership(TIMEOUT)
 		if err != nil {
@@ -96,6 +111,17 @@ func (this *HttpPaxosClient[TOp, TRes]) PostWithLeadershipFallback(url string, p
 		this.node.mutex.Unlock()
 
 		return this.PostWithLeadershipFallback(leader, path, payload, result)
+	}
+
+	return status, err
+}
+
+func (this *HttpPaxosClient[TOp, TRes]) PostWithRetries(url string, path string, payload any, result any, retries int, backoff time.Duration) (int, error) {
+	status, err := this.client.Post(url, path, payload, result)
+
+	if retries > 0 && isConnectionError(err) {
+		time.Sleep(backoff)
+		return this.PostWithRetries(url, path, payload, result, retries - 1, backoff * 2)
 	}
 
 	return status, err
@@ -155,7 +181,7 @@ func (this *HttpPaxosClient[TOp, TRes]) Commit(slot Slot[TOp]) {
 	send := func(host string) {
 		var res any
 		// No leadership fallback. We're targeting a specific node and it's not the leader
-		_, err := this.client.Post(host, this.prefix + PAXOS_COMMIT_ROUTE + "/" + this.node.Partition, this.withFrom(slot), &res)
+		_, err := this.PostWithRetries(host, this.prefix + PAXOS_COMMIT_ROUTE + "/" + this.node.Partition, this.withFrom(slot), &res, RETRIES, BACKOFF)
 		if err != nil {
 			this.logger.Error("Error on Commit from client", "id", this.node.Id, "partition", this.node.Partition, "host", host, "error", err.Error())
 		}

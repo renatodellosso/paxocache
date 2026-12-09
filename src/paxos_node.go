@@ -446,6 +446,12 @@ func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 
 	this.logger.Debug("ReceiveCommit", "id", this.Id, "partition", this.Partition, "from", from, "slot", slot)
 
+	if _, ok := this.Chosen[slot.Number]; ok {
+		// Duplicate commit, do nothing
+		this.mutex.Unlock()
+		return
+	}
+
 	this.Leader = from
 
 	if slot.Number > this.HighestSlot {

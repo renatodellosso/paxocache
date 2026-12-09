@@ -643,7 +643,7 @@ func TestReceiveCommitAddsToChosen(t *testing.T) {
 
 	slot := paxocache.Slot[any]{
 		ChosenSlot: paxocache.ChosenSlot[any]{
-			Number:    0,
+			Number:    paxocache.POOL_DELAY,
 			Operation: new(any(123)),
 		},
 		Ballot: paxocache.Ballot{},
@@ -667,7 +667,7 @@ func TestReceiveCommitAppendsChosen(t *testing.T) {
 	node := paxocache.NewPaxosNode(id, "", client, tests.SilentLogger(), persistor, mapset.NewSet("id"))
 
 	slot := paxocache.Slot[any]{
-		Number:    0,
+		Number:    paxocache.POOL_DELAY,
 		Type: paxocache.ChosenSlotOperation,
 		Operation: new(any(123)),
 		Ballot: paxocache.Ballot{},
