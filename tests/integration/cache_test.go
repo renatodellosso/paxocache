@@ -3,6 +3,7 @@ package integration
 import (
 	paxocache "paxocache/src"
 	"paxocache/tests"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -121,8 +122,13 @@ func TestCacheCreatingPartitionClonesItOnOtherNodes(t *testing.T) {
 	
 	require.Nil(t, cacheA.Set(key, &val))
 
-	assert.ElementsMatch(t, cacheB.GetKnownKeys().ToSlice(), cacheB.GetLocalKeys().ToSlice())
-	assert.Contains(t, cacheB.GetLocalKeys().ToSlice(), key)
+	require.Eventually(t, func() bool {
+		known := cacheB.GetKnownKeys()
+		local := cacheB.GetLocalKeys()
+		diff := known.Difference(local)
+
+		return diff.Cardinality() == 0 && known.Cardinality() == local.Cardinality() && slices.Contains(local.ToSlice(), key)
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 }
 
 func TestCacheContinuesIfNodeFailsBeforeSet(t *testing.T) {
