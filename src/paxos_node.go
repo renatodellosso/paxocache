@@ -697,7 +697,14 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 	this.mutex.Lock()
 
 	missing := this.missingSlots.ToSlice()
-	pool := this.GetPoolForSlot(this.HighestSlot)
+	var pool mapset.Set[string]
+	for poolSlot := this.HighestSlot; pool == nil; poolSlot-- {
+		pool = this.GetPoolForSlot(poolSlot)
+
+		if poolSlot == 0 {
+			break
+		}
+	}
 	this.requestedSlotBackfillAt = time.Now()
 
 	this.mutex.Unlock()
