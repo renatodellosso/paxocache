@@ -210,10 +210,11 @@ func (this *HttpPaxosClient[TOp, TRes]) Join(from string) error {
 
 	this.node.mutex.Lock()
 	partition := this.node.Partition
+	leader := this.node.Leader
 	this.node.mutex.Unlock()
 
 	var expectedJoinSlot uint64
-	_, err := this.PostWithLeadershipFallback(this.node.Leader, this.prefix + PAXOS_JOIN_ROUTE + "/" + partition, WithFrom[any]{
+	_, err := this.PostWithLeadershipFallback(leader, this.prefix + PAXOS_JOIN_ROUTE + "/" + partition, WithFrom[any]{
 		From: from,
 		Val: nil,
 	}, &expectedJoinSlot)
