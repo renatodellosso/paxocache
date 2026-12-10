@@ -702,9 +702,12 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 
 	this.mutex.Unlock()
 
+	if pool == nil {
+		return
+	}
+
 	for _, host := range pool.ToSlice() {
 		backfilled, err := this.client.RequestBackfill(missing, host)
-
 
 		this.mutex.Lock()
 		if err == nil {
