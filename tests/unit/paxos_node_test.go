@@ -31,9 +31,19 @@ func (this *MockPaxosClient[T]) Commit(slot paxocache.Slot[T]) {
 	this.Called(slot)
 }
 
+func (this *MockPaxosClient[T]) ResendCommit(slot paxocache.Slot[T], to string) error {
+	this.Called(slot, to)
+	return nil
+}
+
 func (this *MockPaxosClient[T]) Join(from string) error {
 	this.Called(from)
 	return nil
+}
+
+func (this *MockPaxosClient[T]) RequestBackfill(slots []uint64, host string) ([]uint64, error) {
+	this.Called(slots, host)
+	return nil, nil
 }
 
 func (this *MockPaxosClient[T]) Propose(slotType paxocache.ChosenSlotType, val any) error {

@@ -165,12 +165,7 @@ func (this *Paxos[TOp, TRes]) createRootNode(data *PaxosPersistentData[Partition
 		this.logger.Debug("Partition was committed", "partition", op.Partition, "exists", exists)
 
 		if !exists {
-			if !this.TryReservePartitionForCreation(op.Partition) {
-				this.WaitForPartitionToInit(op.Partition)
-				return
-			}
-			
-			this.initLocalPartition(op.Partition, nil, nil, true, &from)
+			this.BootstrapPartitionFromExisting(op.Partition)
 		}
 	}
 

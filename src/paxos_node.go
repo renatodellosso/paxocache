@@ -13,6 +13,8 @@ import (
 	mapset "github.com/deckarep/golang-set/v3"
 )
 
+const SLOT_BACKFILL_INTERVAL = time.Second
+
 // Handles Multipaxos for one log
 type PaxosNode[TOp comparable, TRes any] struct {
 	PaxosPersistentData[TOp, TRes]
@@ -43,6 +45,10 @@ type PaxosNode[TOp comparable, TRes any] struct {
 	hasCachedState bool
 	CachedSlot uint64
 	CachedState TRes
+
+	missingSlots mapset.Set[uint64]
+	highestMissingSlot uint64
+	requestedSlotBackfillAt time.Time
 }
 
 func NewPaxosNode[TOp comparable, TRes any](id string, partition string, client PaxosClient[TOp], logger *slog.Logger, persistor PaxosPersistor[TOp, TRes], startingPool mapset.Set[string]) *PaxosNode[TOp, TRes] {
@@ -88,6 +94,10 @@ func NewPaxosNodeFromPersistentData[TOp comparable, TRes any](id string, client 
 		RecoveredSlots:      mapset.NewSet[uint64](),
 
 		PendingAcceptances: make(map[uint64]PendingSlot[TOp]),
+
+		missingSlots: mapset.NewSet[uint64](),
+		highestMissingSlot: 0,
+		requestedSlotBackfillAt: time.Now(),
 	}
 
 	persistor.WriteSingleData(SingleData(&node.PaxosPersistentData))
@@ -441,6 +451,7 @@ func (this *PaxosNode[TOp, TRes]) ReceiveAccept(from string, ballot Ballot, succ
 	this.client.Commit(proposal) // No reading fields after unlocking!
 }
 
+// Sewt from to COMMIT_REPLAY_FROM_PLACEHOLDER to avoid setting leader
 func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 	this.mutex.Lock()
 
@@ -452,7 +463,11 @@ func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 		return
 	}
 
-	this.Leader = from
+	this.missingSlots.Remove(slot.Number)
+
+	if from != COMMIT_REPLAY_FROM_PLACEHOLDER {
+		this.Leader = from
+	}
 
 	if slot.Number > this.HighestSlot {
 		this.HighestSlot = slot.Number
@@ -473,6 +488,8 @@ func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 
 	runOnCommit := slot.Type == ChosenSlotOperation && this.onCommit != nil
 	this.mutex.Unlock()
+
+	go this.findAndBackfillMissingSlots()
 
 	if runOnCommit {
 		this.onCommit(slot.Operation, from)
@@ -649,4 +666,56 @@ func (this *PaxosNode[TOp, TRes]) GetState() TRes {
 	}
 
 	return res
+}
+
+// Do not lock beforehand
+func (this *PaxosNode[TOp, TRes]) findAndBackfillMissingSlots() {
+	this.mutex.Lock()
+
+	newHighestMissing := this.highestMissingSlot
+	for slot := this.HighestSlot; slot > this.highestMissingSlot; slot-- {
+		if _, ok := this.Chosen[slot]; !ok {
+			this.missingSlots.Add(slot)
+			newHighestMissing = max(newHighestMissing, slot)
+		}
+	}
+
+	this.highestMissingSlot = newHighestMissing
+
+	// Can't do - and > than times/durations
+	request := time.Now().Add(-SLOT_BACKFILL_INTERVAL).Compare(this.requestedSlotBackfillAt) > 0
+
+	this.mutex.Unlock()
+
+	if request {
+		this.requestSlotBackfill()
+	}
+}
+
+// Do not lock beforehand
+func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
+	this.mutex.Lock()
+
+	missing := this.missingSlots.ToSlice()
+	pool := this.GetPoolForSlot(this.HighestSlot)
+	this.requestedSlotBackfillAt = time.Now()
+
+	this.mutex.Unlock()
+
+	for _, host := range pool.ToSlice() {
+		backfilled, err := this.client.RequestBackfill(missing, host)
+
+
+		this.mutex.Lock()
+		if err == nil {
+			this.missingSlots = this.missingSlots.Difference(mapset.NewSet(backfilled...))
+		}
+		done := err == nil && this.missingSlots.IsEmpty()
+		this.mutex.Unlock()
+
+		if done {
+			// Backfill requested successfully
+			break
+		}
+	}
 }

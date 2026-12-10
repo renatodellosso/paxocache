@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+
+	mapset "github.com/deckarep/golang-set/v3"
 )
 
 type PaxosServer[TOp comparable, TRes any] struct {
@@ -19,7 +21,7 @@ type PaxosServer[TOp comparable, TRes any] struct {
 	paxos *Paxos[TOp, TRes]
 }
 
-func (this *PaxosServer[TOp, TRes]) getNode(partition string) (*PaxosNode[TOp, TRes], error) {
+func (this *PaxosServer[TOp, TRes]) getNode(partition string, bootstrapIfMissing bool) (*PaxosNode[TOp, TRes], error) {
 	this.nodesMutex.RLock()
 	node, ok := this.nodes[partition]
 	this.nodesMutex.RUnlock()
@@ -29,9 +31,13 @@ func (this *PaxosServer[TOp, TRes]) getNode(partition string) (*PaxosNode[TOp, T
 	}
 
 	// Attempt to clone partition if missing
-	err := this.paxos.BootstrapPartitionFromExisting(partition)
-	if err != nil {
-		return nil, err
+	if bootstrapIfMissing {
+		err := this.paxos.BootstrapPartitionFromExisting(partition)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		return nil, errors.New("Partition not found")
 	}
 
 	this.nodesMutex.RLock()
@@ -75,7 +81,7 @@ func (this *PaxosServer[TOp, TRes]) HandlePrepare(ctx RequestContext[WithFrom[Ba
 }
 
 func (this *PaxosServer[TOp, TRes]) HandleRequestAcceptance(ctx RequestContext[WithFrom[Slot[TOp]], AcceptPayload]) {
-	node, err := this.getNode(ctx.Req.PathValue("partition"))
+	node, err := this.getNode(ctx.Req.PathValue("partition"), true)
 
 	if err != nil {
 		this.logger.Error(PAXOS_REQUEST_ACCEPTANCE_ROUTE + "/" + ctx.Req.PathValue("partition") + ": invalid partition", "error", err)
@@ -104,7 +110,7 @@ func (this *PaxosServer[TOp, TRes]) HandleRequestAcceptance(ctx RequestContext[W
 }
 
 func (this *PaxosServer[TOp, TRes]) HandleCommit(ctx RequestContext[WithFrom[Slot[TOp]], any]) {
-	node, err := this.getNode(ctx.Req.PathValue("partition"))
+	node, err := this.getNode(ctx.Req.PathValue("partition"), true)
 
 	if err != nil {
 		this.logger.Error(PAXOS_COMMIT_ROUTE + "/" + ctx.Req.PathValue("partition") + ": invalid partition", "error", err)
@@ -125,7 +131,7 @@ func (this *PaxosServer[TOp, TRes]) HandleCommit(ctx RequestContext[WithFrom[Slo
 }
 
 func (this *PaxosServer[TOp, TRes]) HandlePull(ctx RequestContext[any, PaxosCoreData[TOp, TRes]]) {
-	node, err := this.getNode(ctx.Req.PathValue("partition"))
+	node, err := this.getNode(ctx.Req.PathValue("partition"), false)
 
 	if err != nil {
 		this.logger.Error(PAXOS_PULL_ROUTE + "/" + ctx.Req.PathValue("partition") + ": invalid partition", "error", err)
@@ -140,7 +146,7 @@ func (this *PaxosServer[TOp, TRes]) HandlePull(ctx RequestContext[any, PaxosCore
 }
 
 func (this *PaxosServer[TOp, TRes]) HandleJoin(ctx RequestContext[WithFrom[any], uint64]) {
-	node, err := this.getNode(ctx.Req.PathValue("partition"))
+	node, err := this.getNode(ctx.Req.PathValue("partition"), true)
 
 	if err != nil {
 		this.logger.Error(PAXOS_JOIN_ROUTE + "/" + ctx.Req.PathValue("partition") + ": invalid partition", "error", err)
@@ -207,7 +213,7 @@ func (this *PaxosServer[TOp, TRes]) HandleJoin(ctx RequestContext[WithFrom[any],
 func (this *PaxosServer[TOp, TRes]) HandlePropose(ctx RequestContext[ProposePayload, any]) {
 	this.logger.Debug(PAXOS_PROPOSE_ROUTE, "partition", ctx.Req.PathValue("partition"))
 
-	node, err := this.getNode(ctx.Req.PathValue("partition"))
+	node, err := this.getNode(ctx.Req.PathValue("partition"), true)
 
 	if err != nil {
 		this.logger.Error(PAXOS_PROPOSE_ROUTE + "/" + ctx.Req.PathValue("partition") + ": invalid partition", "error", err)
@@ -252,6 +258,49 @@ func (this *PaxosServer[TOp, TRes]) HandlePropose(ctx RequestContext[ProposePayl
 	ctx.Respond(http.StatusOK, nil)
 }
 
+// Returns the slice of slots we actually sent
+func (this *PaxosServer[TOp, TRes]) HandleRequestBackfill(ctx RequestContext[WithFrom[[]uint64], []uint64]) {
+	body, err := ctx.DecodeBody()
+	if err != nil {
+		this.logger.Error(PAXOS_PROPOSE_ROUTE + "/" + ctx.Req.PathValue("partition") + ": couldn't decode body")
+		ctx.RespondWithError(http.StatusUnprocessableEntity, errors.New("Couldn't decode body!"))
+		return
+	}
+	this.logger.Debug(PAXOS_BACKFILL_ROUTE, "partition", ctx.Req.PathValue("partition"), "slots", body.Val)
+
+	node, err := this.getNode(ctx.Req.PathValue("partition"), true)
+	if err != nil {
+		this.logger.Error(PAXOS_PROPOSE_ROUTE + "/" + ctx.Req.PathValue("partition") + ": invalid partition", "error", err)
+		ctx.RespondWithError(http.StatusNotFound,  err)
+		return
+	}
+
+	res := mapset.NewSet[uint64]()
+
+	for _, slotNum := range body.Val {
+		node.mutex.Lock()
+		slot, ok := node.Chosen[slotNum]
+		ballot := node.PromisedBallot
+		node.mutex.Unlock()
+		
+		if ok {
+			err := node.client.ResendCommit(Slot[TOp]{
+				slot,
+				ballot,
+			}, body.From)
+
+			if err != nil {
+				ctx.Respond(http.StatusInternalServerError, nil)
+				return
+			}
+
+			res.Add(slotNum)
+		}
+	}
+
+	ctx.Respond(http.StatusAccepted, res.ToSlice())
+}
+
 func (this *PaxosServer[TOp, TRes]) RegisterListener(listener *Listener) {
 	this.logger.Debug("Registering paxos server with listener...")
 
@@ -261,4 +310,5 @@ func (this *PaxosServer[TOp, TRes]) RegisterListener(listener *Listener) {
 	listener.RegisterRoute(http.MethodGet, this.prefix + PAXOS_PULL_ROUTE + "/{partition}", this.HandlePull)
 	listener.RegisterRoute(http.MethodPost, this.prefix + PAXOS_JOIN_ROUTE + "/{partition}", this.HandleJoin)
 	listener.RegisterRoute(http.MethodPost, this.prefix + PAXOS_PROPOSE_ROUTE + "/{partition}", this.HandlePropose)
+	listener.RegisterRoute(http.MethodPost, this.prefix + PAXOS_BACKFILL_ROUTE + "/{partition}", this.HandleRequestBackfill)
 }

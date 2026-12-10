@@ -190,13 +190,30 @@ func (this *HttpPaxosClient[TOp, TRes]) Commit(slot Slot[TOp]) {
 	this.forEachRecipient(true, slot.Number, send)
 }
 
+func (this *HttpPaxosClient[TOp, TRes]) ResendCommit(slot Slot[TOp], to string) error {
+	var res any
+	// No leadership fallback. We're targeting a specific node and it's not the leader
+	_, err := this.PostWithRetries(to, this.prefix + PAXOS_COMMIT_ROUTE + "/" + this.node.Partition, WithFrom[Slot[TOp]]{
+		COMMIT_REPLAY_FROM_PLACEHOLDER,
+		slot,
+	}, &res, RETRIES, BACKOFF)
+	if err != nil {
+		this.logger.Error("Error on ResendCommit from client", "id", this.node.Id, "partition", this.node.Partition, "to", to, "error", err.Error())
+	}
+	return err
+}
+
 func (this *HttpPaxosClient[TOp, TRes]) Join(from string) error {
 	if from == "" {
 		return fmt.Errorf("Attempted to join without 'from'! Partition: %v, ID: %v", this.node.Partition, this.node.Id)
 	}
 
+	this.node.mutex.Lock()
+	partition := this.node.Partition
+	this.node.mutex.Unlock()
+
 	var expectedJoinSlot uint64
-	_, err := this.PostWithLeadershipFallback(this.node.Leader, this.prefix + PAXOS_JOIN_ROUTE + "/" + this.node.Partition, WithFrom[any]{
+	_, err := this.PostWithLeadershipFallback(this.node.Leader, this.prefix + PAXOS_JOIN_ROUTE + "/" + partition, WithFrom[any]{
 		From: from,
 		Val: nil,
 	}, &expectedJoinSlot)
@@ -254,4 +271,19 @@ func (this *HttpPaxosClient[TOp, TRes]) Propose(slotType ChosenSlotType, val any
 	}
 
 	return nil
+}
+
+func (this *HttpPaxosClient[TOp, TRes]) RequestBackfill(slots []uint64, host string) ([]uint64, error) {
+	this.node.mutex.Lock()
+	partition := this.node.Partition
+	this.node.mutex.Unlock()
+
+	var res []uint64
+	_, err := this.client.Post(host, this.prefix + PAXOS_BACKFILL_ROUTE + "/" + partition, this.withFrom(slots), &res)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }

@@ -13,12 +13,15 @@ const PAXOS_COMMIT_ROUTE = "/cache/commit"
 const PAXOS_PULL_ROUTE = "/cache/pull"
 const PAXOS_JOIN_ROUTE = "/cache/join"
 const PAXOS_PROPOSE_ROUTE = "/cache/propose"
+const PAXOS_BACKFILL_ROUTE = "/cache/backfill"
 
 // Allow 5 slots before pool changes take effect
 const POOL_DELAY = 5
 
 const TIMEOUT = 120 * time.Second
 const INITIAL_POLL_DELAY = time.Millisecond
+
+const COMMIT_REPLAY_FROM_PLACEHOLDER = "<from>"
 
 type PoolChange int
 
@@ -36,9 +39,11 @@ type PaxosClient[T comparable] interface {
 	Prepare(Ballot)
 	RequestAcceptance(Slot[T])
 	Commit(Slot[T])
+	ResendCommit(Slot[T], string) error
 	// Attempt to be added to the pool
 	Join(from string) error
 	Propose(slotType ChosenSlotType, val any) error
+	RequestBackfill(slots []uint64, host string) ([]uint64, error)
 }
 
 // Should be comparable by default

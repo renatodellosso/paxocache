@@ -209,6 +209,31 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 		return actual != nil && *actual == valA
 	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 
+	// Make sure B and C have joined the pool before shutting A down
+	client := paxocache.Http("", tests.SilentLogger())
+	require.Eventually(t, func() bool {
+		var snapshotB paxocache.PaxosCoreData[paxocache.CacheOp, string]
+		_, err := client.Get(cacheB.GetAddress(), paxocache.PAXOS_PULL_ROUTE + "/" + key, nil, &snapshotB)
+		if err != nil {
+				return false
+		}
+
+		poolB := snapshotB.GetPoolForSlot(snapshotB.HighestSlot)
+
+		var snapshotC paxocache.PaxosCoreData[paxocache.CacheOp, string]
+		_, err = client.Get(cacheC.GetAddress(), paxocache.PAXOS_PULL_ROUTE + "/" + key, nil, &snapshotC)
+		if err != nil {
+				return false
+		}
+
+		poolC := snapshotC.GetPoolForSlot(snapshotC.HighestSlot)
+
+		return poolB != nil && poolC != nil &&
+				poolB.Contains(cacheB.GetAddress(), cacheC.GetAddress()) &&
+				poolC.Contains(cacheB.GetAddress(), cacheC.GetAddress()) &&
+				2 >= poolB.Cardinality() / 2 + 1 && 2 >= poolC.Cardinality() / 2 + 1
+	}, tests.TIMEOUT, tests.INITIAL_WAIT)
+
 	require.Nil(t, cacheA.Shutdown())
 
 	require.Nil(t, cacheC.Set(key, &valB))
