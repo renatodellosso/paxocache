@@ -744,16 +744,17 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 }
 
 func (this *PaxosNode[TOp, TRes]) periodicBackfill() {
+	ticker := time.NewTicker(SLOT_BACKFILL_MAX_INTERVAL)
+	// Make sure to stop ticker!
+	defer ticker.Stop()
+
 	for {
-		ticker := time.NewTicker(SLOT_BACKFILL_MAX_INTERVAL)
-		// Make sure to stop ticker!
-		defer ticker.Stop()
 
 		select {
 		case <-this.done:
 			return
 		case <-ticker.C:
-			this.requestSlotBackfill()
+			this.findAndBackfillMissingSlots()
 		}
 	}
 }
