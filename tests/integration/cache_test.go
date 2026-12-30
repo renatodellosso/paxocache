@@ -203,10 +203,7 @@ func TestCacheContinuesIfNodeFailsBetweenSets(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		actual, err := cacheC.Get[int](key)
-
-		require.Nil(t, err)
-
-		return actual != nil && *actual == valA
+		return err == nil && actual != nil && *actual == valA
 	}, tests.TIMEOUT, tests.INITIAL_WAIT)
 
 	// Make sure B and C have joined the pool before shutting A down
