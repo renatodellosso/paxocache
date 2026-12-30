@@ -104,6 +104,8 @@ func BenchmarkRedisGet(b *testing.B) {
 					keyIndex = (keyIndex + 1) % keyCount
 				}
 			})
+
+			addThroughput(b)
 		})
 	}
 }
@@ -163,6 +165,8 @@ func BenchmarkRedisSet(b *testing.B) {
 					keyIndex = (keyIndex + 1) % keyCount
 				}
 			})
+
+			addThroughput(b)
 		})
 	}
 }

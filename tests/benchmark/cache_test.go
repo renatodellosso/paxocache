@@ -90,7 +90,8 @@ func BenchmarkCacheGet(b *testing.B) {
 						}
 					}
 				})
-				
+
+				addThroughput(b)
 			})
 		}
 	}
@@ -150,6 +151,8 @@ func BenchmarkCacheSet(b *testing.B) {
 						}
 					}
 				})
+
+				addThroughput(b)
 			})
 		}
 	}
