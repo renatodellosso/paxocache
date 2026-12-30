@@ -31,7 +31,7 @@ func (this *PaxosServer[TOp, TRes]) getNode(partition string, bootstrapIfMissing
 	}
 
 	// Attempt to clone partition if missing
-	if bootstrapIfMissing {
+	if bootstrapIfMissing && this.paxos != nil {
 		err := this.paxos.BootstrapPartitionFromExisting(partition)
 		if err != nil {
 			return nil, err

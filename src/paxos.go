@@ -435,6 +435,10 @@ func (this *Paxos[TOp, TRes]) BootstrapPartitionForCluster(partition string) err
 
 // Pulls and locally creates one partition
 func (this *Paxos[TOp, TRes]) BootstrapPartitionFromExisting(partition string) error {
+	if this.rootNode == nil {
+		return errors.New("Root node is still initializing!")
+	}
+
 	// Don't re-bootstrap a partition
 	if this.WaitForPartitionToInit(partition) {
 		// Partition initted by other thread
