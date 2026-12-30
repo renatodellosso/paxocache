@@ -313,16 +313,6 @@ func (this *PaxosNode[TOp, TRes]) ReceiveRequestAcceptance(from string, slot Slo
 	this.mutex.Lock()
 	defer this.mutex.Unlock()
 
-	prevLeader := this.Leader
-	this.Leader = from
-
-	if prevLeader != this.Leader {
-		err := this.persistor.WriteSingleData(SingleData(&this.PaxosPersistentData))
-		if err != nil {
-			return false, this.PromisedBallot
-		}
-	}
-
 	if this.PromisedBallot.GreaterThan(slot.Ballot) {
 		this.logger.Debug("ReceiveRequestAcceptance", "id", this.Id, "partition", this.Partition, "from", from, "ballot", slot.Ballot, "slot", slot, "success", false, "reason", "Promised higher ballot")
 		return false, this.PromisedBallot
@@ -337,6 +327,17 @@ func (this *PaxosNode[TOp, TRes]) ReceiveRequestAcceptance(from string, slot Slo
 	if !inPool {
 		this.logger.Debug("ReceiveRequestAcceptance", "id", this.Id, "partition", this.Partition, "from", from, "ballot", slot.Ballot, "slot", slot, "success", false, "reason", "Not in pool for that slot", "pool", this.GetPoolForSlot(slot.Number))
 		return false, this.PromisedBallot
+	}
+
+	// Ballot is validate, update now
+	prevLeader := this.Leader
+	this.Leader = from
+
+	if prevLeader != this.Leader {
+		err := this.persistor.WriteSingleData(SingleData(&this.PaxosPersistentData))
+		if err != nil {
+			return false, this.PromisedBallot
+		}
 	}
 
 	if slot.Number > this.HighestSlot {
@@ -474,10 +475,6 @@ func (this *PaxosNode[TOp, TRes]) ReceiveCommit(from string, slot Slot[TOp]) {
 	}
 
 	this.missingSlots.Remove(slot.Number)
-
-	if from != COMMIT_REPLAY_FROM_PLACEHOLDER {
-		this.Leader = from
-	}
 
 	if slot.Number > this.HighestSlot {
 		this.HighestSlot = slot.Number
