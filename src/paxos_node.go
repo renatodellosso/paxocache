@@ -442,6 +442,7 @@ func (this *PaxosNode[TOp, TRes]) ReceiveAccept(from string, ballot Ballot, succ
 
 	_, err := this.promiseBallot(ballot)
 	if err != nil {
+		this.mutex.Unlock()
 		return
 	}
 
@@ -538,6 +539,7 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 	this.logger.Debug("Proposing...", "slot", slotNumber, "type", slotType, "val", val, "timeout", timeout)
 
 	if this.LeaderBallot == nil {
+		this.mutex.Unlock()
 		return 0, errors.New("Tried to propose with nil LeaderBallot!")
 	}
 
@@ -560,6 +562,7 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 			err := json.Unmarshal(raw, &casted)
 
 			if err != nil {
+				this.mutex.Unlock()
 				return 0, err
 			}
 		} else {
@@ -576,6 +579,7 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 			err := json.Unmarshal(raw, &casted)
 
 			if err != nil {
+				this.mutex.Unlock()
 				return 0, err
 			}
 		} else {
