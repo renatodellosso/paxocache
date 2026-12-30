@@ -13,7 +13,10 @@ import (
 	mapset "github.com/deckarep/golang-set/v3"
 )
 
-const SLOT_BACKFILL_INTERVAL = time.Second
+const (
+	SLOT_BACKFILL_MIN_INTERVAL = time.Second
+	SLOT_BACKFILL_MAX_INTERVAL = 2 *  time.Second
+)
 
 // Handles Multipaxos for one log
 type PaxosNode[TOp comparable, TRes any] struct {
@@ -49,6 +52,10 @@ type PaxosNode[TOp comparable, TRes any] struct {
 	missingSlots mapset.Set[uint64]
 	highestMissingSlot uint64
 	requestedSlotBackfillAt time.Time
+
+	closed sync.Once
+	backfillWg sync.WaitGroup
+	done chan struct{}
 }
 
 func NewPaxosNode[TOp comparable, TRes any](id string, partition string, client PaxosClient[TOp], logger *slog.Logger, persistor PaxosPersistor[TOp, TRes], startingPool mapset.Set[string]) *PaxosNode[TOp, TRes] {
@@ -101,6 +108,9 @@ func NewPaxosNodeFromPersistentData[TOp comparable, TRes any](id string, client 
 	}
 
 	persistor.WriteSingleData(SingleData(&node.PaxosPersistentData))
+
+	node.done = make(chan struct{})
+	node.backfillWg.Go(node.periodicBackfill)
 
 	return &node
 }
@@ -683,7 +693,7 @@ func (this *PaxosNode[TOp, TRes]) findAndBackfillMissingSlots() {
 	this.highestMissingSlot = newHighestMissing
 
 	// Can't do - and > than times/durations
-	request := time.Now().Add(-SLOT_BACKFILL_INTERVAL).Compare(this.requestedSlotBackfillAt) > 0
+	request := time.Now().Add(-SLOT_BACKFILL_MIN_INTERVAL).Compare(this.requestedSlotBackfillAt) > 0
 
 	this.mutex.Unlock()
 
@@ -697,6 +707,9 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 	this.mutex.Lock()
 
 	missing := this.missingSlots.ToSlice()
+	// Pull highestSlot + 1 if it exists
+	missing = append(missing, this.HighestSlot + 1)
+
 	var pool mapset.Set[string]
 	for poolSlot := this.HighestSlot; pool == nil; poolSlot-- {
 		pool = this.GetPoolForSlot(poolSlot)
@@ -728,4 +741,29 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 			break
 		}
 	}
+}
+
+func (this *PaxosNode[TOp, TRes]) periodicBackfill() {
+	for {
+		ticker := time.NewTicker(SLOT_BACKFILL_MAX_INTERVAL)
+		// Make sure to stop ticker!
+		defer ticker.Stop()
+
+		select {
+		case <-this.done:
+			return
+		case <-ticker.C:
+			this.requestSlotBackfill()
+		}
+	}
+}
+
+func (this *PaxosNode[TOp, TRes]) Close() error {
+	this.closed.Do(func() {
+		// Signal backfill that it should shutdown and then wait on it
+		close(this.done)
+		this.backfillWg.Wait()
+	})
+
+	return nil
 }

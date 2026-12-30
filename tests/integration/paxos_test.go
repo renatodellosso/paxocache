@@ -48,6 +48,7 @@ func TestBootstrapClusterWorksForSingleNodeCluster(t *testing.T) {
 	partition := "test"
 
 	err := paxos.BootstrapCluster()
+	defer paxos.Close()
 	assert.Nilf(t, err, "Err is not nil after bootstrapping cluster!")
 
 	err = paxos.BootstrapPartitionForCluster(partition)
@@ -84,6 +85,7 @@ func TestBootstrapClusterRecoversData(t *testing.T) {
 	persistor.On("WriteSingleData", singleData).Return(nil)
 
 	err := paxos.BootstrapCluster()
+	defer paxos.Close()
 
 	assert.Nilf(t, err, "Err is not nil after bootstrapping partition!")
 
@@ -105,11 +107,13 @@ func TestBootstrapFromExistingBootstrapsPartitions(t *testing.T) {
 	partition := "test"
 
 	assert.Nilf(t, paxosA.BootstrapCluster(), "paxosA failed to bootstrap cluster!")
+	defer paxosA.Close()
 	assert.Nilf(t, paxosA.BootstrapPartitionForCluster(partition), "Failed to bootstrap partition for cluster!")
 
 	assert.Nilf(t, discoveryB.ExchangeWith(discoveryA.Address, true), "discoveryB failed to exchange with discoveryA!")
 
 	assert.Nilf(t, paxosB.BootstrapFromExisting(), "paxosB failed to bootstrap from existing!")
+	defer paxosB.Close()
 
 	assert.ElementsMatch(t, []string{partition}, paxosB.GetPartitions().ToSlice())
 }
@@ -124,9 +128,11 @@ func TestBootstrapPartitionFromExistingWorks(t *testing.T) {
 	defer listenerB.Listener.Close()
 
 	assert.Nil(t, paxosA.BootstrapCluster())
+	defer paxosA.Close()
 	assert.Nil(t, discoveryB.ExchangeWith(discoveryA.Address, true))
 
 	assert.Nil(t, paxosB.BootstrapFromExisting())
+	defer paxosB.Close()
 
 	partition := "test"
 
@@ -172,6 +178,7 @@ func TestBootstrapPartitionFromExistingRecoversData(t *testing.T) {
 	partition := "test"
 
 	require.Nilf(t, paxosA.BootstrapCluster(), "paxosA failed to bootstrap cluster!")
+	defer paxosA.Close()
 	require.Nilf(t, paxosA.BootstrapPartitionForCluster(partition), "Failed to bootstrap partition for cluster!")
 
 	nodeA, err := paxosA.GetPartition(partition)
@@ -209,6 +216,7 @@ func TestBootstrapPartitionFromExistingRecoversData(t *testing.T) {
 
 	// Wil pull existing partitions
 	require.Nilf(t, paxosB.BootstrapFromExisting(), "paxosB failed to bootstrap from existing!")
+	defer paxosB.Close()
 	
 	// Set ProcessOperation after we've made the partition
 	node, err := paxosB.GetPartition(partition)
@@ -232,7 +240,9 @@ func TestBootstrapPartitionForClusterPullsPartitionOnOtherNodes(t *testing.T) {
 
 	require.Nil(t, discoveryB.ExchangeWith(discoveryA.Address, true))
 	require.Nil(t, paxosA.BootstrapCluster())
+	defer paxosA.Close()
 	require.Nil(t, paxosB.BootstrapFromExisting())
+	defer paxosB.Close()
 
 	key := "key"
 

@@ -76,6 +76,7 @@ func TestNewPaxosNodeSetsValues(t *testing.T) {
 	id := "id-123"
 
 	node := paxocache.NewPaxosNode(id, "", client, logger, &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet(id))
+	defer node.Close()
 
 	assert.Equal(t, id, node.Id)
 
@@ -105,7 +106,8 @@ func TestNewPaxosNodePersists(t *testing.T) {
 
 	setUpMockPersistorForNewNode(persistor, id)
 
-	paxocache.NewPaxosNode(id, "", client, logger, persistor, mapset.NewSet(id))
+	node := paxocache.NewPaxosNode(id, "", client, logger, persistor, mapset.NewSet(id))
+	defer node.Close()
 
 	persistor.AssertExpectations(t)
 }
@@ -116,6 +118,7 @@ func TestGetPoolForSlotReturnsSelfForStarterPools(t *testing.T) {
 	id := "id-123"
 
 	node := paxocache.NewPaxosNode(id, "", client, logger, &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet(id))
+	defer node.Close()
 
 	expected := []string{id}
 	for i := range uint64(paxocache.POOL_DELAY) {
@@ -131,6 +134,7 @@ func TestGetPoolForSlotAppliesPoolChanges(t *testing.T) {
 	id := "id-123"
 
 	node := paxocache.NewPaxosNode(id, "", client, logger, &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet(id))
+	defer node.Close()
 
 	// Set slots 0 and 1 so changes take effect for POOL_DELAY and POOL_DELAY + 1
 	node.Chosen[0] = paxocache.ChosenSlot[any]{
@@ -165,6 +169,7 @@ func TestTryTakeLeadershipTakesLeadership(t *testing.T) {
 		client := new(MockPaxosClient[any])
 
 		node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+		defer node.Close()
 
 		client.On("Prepare", paxocache.Ballot{
 			Number:  1,
@@ -188,6 +193,7 @@ func TestTryTakeLeadershipTakesLeadership(t *testing.T) {
 func TestReceivePrepareFailsIfAHigherBallotHasBeenPromised(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	ballot := paxocache.Ballot{
 		Number:  1,
@@ -220,6 +226,7 @@ func TestReceivePrepareFailsIfAHigherBallotHasBeenPromised(t *testing.T) {
 func TestReceivePrepareSucceedsIfNoHigherBallotHasBeenPromised(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	ballot := paxocache.Ballot{
 		Number:  2,
@@ -240,6 +247,7 @@ func TestReceivePrepareSucceedsIfNoHigherBallotHasBeenPromised(t *testing.T) {
 func TestReceivePrepareReturnsAcceptancesOnSuccess(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	node.PromisedBallot = paxocache.Ballot{
 		Number:  1,
@@ -272,6 +280,7 @@ func TestReceivePrepareWritesPromisedBallot(t *testing.T) {
 	setUpMockPersistorForNewNode(persistor, id)
 
 	node := paxocache.NewPaxosNode(id, "", client, tests.SilentLogger(), persistor, mapset.NewSet("id"))
+	defer node.Close()
 
 
 	node.PromisedBallot = paxocache.Ballot{
@@ -308,6 +317,7 @@ func TestReceivePrepareWritesPromisedBallot(t *testing.T) {
 func TestReceiveRequestAcceptanceRejectsIfAHigherBallotHasBeenPromised(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	ballot := paxocache.Ballot{
 		Number:  2,
@@ -336,6 +346,7 @@ func TestReceiveRequestAcceptanceRejectsIfAHigherBallotHasBeenPromised(t *testin
 func TestReceiveRequestAcceptanceSucceedsIfNoHigherBallotHasBeenPromised(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	ballot := paxocache.Ballot{
 		Number:  1,
@@ -360,6 +371,7 @@ func TestReceiveRequestAcceptanceSucceedsIfNoHigherBallotHasBeenPromised(t *test
 func TestReceiveRequestAcceptancePromisesBallotIfNoHigherBallotHasBeenPromised(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	ballot := paxocache.Ballot{
 		Number:  1,
@@ -386,6 +398,7 @@ func TestReceiveRequestAcceptancePromisesBallotIfNoHigherBallotHasBeenPromised(t
 func TestReceiveRequestAcceptanceAcceptsValueIfNoHigherBallotHasBeenPromised(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	ballot := paxocache.Ballot{
 		Number:  1,
@@ -421,6 +434,7 @@ func TestReceiveRequestAcceptanceAppendsAcceptance(t *testing.T) {
 	setUpMockPersistorForNewNode(persistor, id)
 
 	node := paxocache.NewPaxosNode(id, "", client, tests.SilentLogger(), persistor, mapset.NewSet("id"))
+	defer node.Close()
 	node.Leader = id
 
 	ballot := paxocache.Ballot{
@@ -462,6 +476,7 @@ func TestReceiveRequestAcceptanceFailsIfAppendFails(t *testing.T) {
 	setUpMockPersistorForNewNode(persistor, id)
 
 	node := paxocache.NewPaxosNode(id, "", client, tests.SilentLogger(), persistor, mapset.NewSet("id"))
+	defer node.Close()
 	node.Leader = id
 
 	ballot := paxocache.Ballot{
@@ -492,6 +507,7 @@ func TestReceiveRequestAcceptanceFailsIfAppendFails(t *testing.T) {
 func TestReceivePromiseDoesNothingOnFailure(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	node.ReceivePromise(node.Id, paxocache.Ballot{
 		Number:  0,
@@ -504,6 +520,7 @@ func TestReceivePromiseDoesNothingOnFailure(t *testing.T) {
 func TestReceivePromiseDoesNothingOnOlderBallot(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	node.PromisedBallot = paxocache.Ballot{
 		Number:  1,
@@ -521,6 +538,7 @@ func TestReceivePromiseDoesNothingOnOlderBallot(t *testing.T) {
 func TestReceivePromiseSetsPhaseOneAcceptancesOnSuccess(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 	node.HighestSlot = 99 // Don't gain leadership
 
 	node.Pools[1] = mapset.NewSet(node.Id, "other1", "other2")
@@ -575,6 +593,7 @@ func TestReceivePromiseSetsPhaseOneAcceptancesOnSuccess(t *testing.T) {
 func TestReceiveAcceptAddsToAcceptedBy(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 	node.HighestSlot = 99 // Don't gain leadership
 
 	node.Pools[1] = mapset.NewSet(node.Id, "other")
@@ -599,6 +618,7 @@ func TestReceiveAcceptAddsToAcceptedBy(t *testing.T) {
 func TestReceiveAcceptCommitsOnceQuorumIsReached(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 	node.HighestSlot = 99 // Don't gain leadership
 
 	node.Pools[1] = mapset.NewSet(node.Id)
@@ -626,6 +646,7 @@ func TestReceiveAcceptCommitsOnceQuorumIsReached(t *testing.T) {
 func TestReceiveAcceptCommitsIfQuorumHasAccepted(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 	node.HighestSlot = 99 // Don't gain leadership
 
 	slot := paxocache.Slot[any]{
@@ -650,6 +671,7 @@ func TestReceiveAcceptCommitsIfQuorumHasAccepted(t *testing.T) {
 func TestReceiveCommitAddsToChosen(t *testing.T) {
 	client := new(MockPaxosClient[any])
 	node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+	defer node.Close()
 
 	slot := paxocache.Slot[any]{
 		ChosenSlot: paxocache.ChosenSlot[any]{
@@ -675,6 +697,7 @@ func TestReceiveCommitAppendsChosen(t *testing.T) {
 	setUpMockPersistorForNewNode(persistor, id)
 
 	node := paxocache.NewPaxosNode(id, "", client, tests.SilentLogger(), persistor, mapset.NewSet("id"))
+	defer node.Close()
 
 	slot := paxocache.Slot[any]{
 		Number:    paxocache.POOL_DELAY,
@@ -701,6 +724,7 @@ func TestProposeWithTimeoutRequestsAcceptance(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := new(MockPaxosClient[any])
 		node := paxocache.NewPaxosNode("id", "", client, tests.SilentLogger(), &paxocache.NoOpPersistor[any, any]{}, mapset.NewSet("id"))
+		defer node.Close()
 
 		node.LeaderBallot = &paxocache.Ballot{
 			Number:  0,

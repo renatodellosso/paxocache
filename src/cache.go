@@ -208,10 +208,16 @@ func (this *Cache) SyncWith(host string) error {
 }
 
 // Make sure to shutdown the cache so the HTTP server closes
-func (this *Cache) Shutdown() error {
+func (this *Cache) Close() error {
 	this.logger.Info("Shutting down...")
 
-	err := this.listener.server.Close()
+	err := this.paxos.Close()
+	if err != nil {
+		this.listener.server.Close()
+		return err
+	}
+
+	err = this.listener.server.Close()
 	return err
 }
 

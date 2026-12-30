@@ -632,3 +632,22 @@ func (this *Paxos[TOp, TRes]) UnreservePartition(partition string) {
 	close(this.reservedInittingPartitions[partition])
 	delete(this.reservedInittingPartitions, partition)
 }
+
+func (this *Paxos[TOp, TRes]) Close() error {
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		this.rootNode.Close()
+	})
+
+	this.partitionMutex.RLock()
+	for _, partition := range this.partitions {
+		wg.Go(func() {
+			partition.node.Close()
+		})
+	}
+	this.partitionMutex.RUnlock()
+
+	wg.Wait()
+	return nil
+}

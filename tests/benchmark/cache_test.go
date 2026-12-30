@@ -29,6 +29,7 @@ func createCacheNetwork(b *testing.B, nodeCount int) ([]*paxocache.Cache, error)
 			return nil, err
 		}
 
+		b.Cleanup(func() { cache.Close() })
 		res = append(res, cache)
 	}
 
