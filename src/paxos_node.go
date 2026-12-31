@@ -707,9 +707,11 @@ func (this *PaxosNode[TOp, TRes]) findAndBackfillMissingSlots() {
 func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 	this.mutex.Lock()
 
+	nextHighestSlot := this.HighestSlot + 1
+
 	missing := this.missingSlots.ToSlice()
 	// Pull highestSlot + 1 if it exists
-	missing = append(missing, this.HighestSlot + 1)
+	missing = append(missing, nextHighestSlot)
 
 	var pool mapset.Set[string]
 	for poolSlot := this.HighestSlot; pool == nil; poolSlot-- {
@@ -727,14 +729,20 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 		return
 	}
 
+	seenNextHighest := false
+
 	for _, host := range pool.ToSlice() {
 		backfilled, err := this.client.RequestBackfill(missing, host)
+
+		if slices.Contains(backfilled, nextHighestSlot) {
+			seenNextHighest = true
+		}
 
 		this.mutex.Lock()
 		if err == nil {
 			this.missingSlots = this.missingSlots.Difference(mapset.NewSet(backfilled...))
 		}
-		done := err == nil && this.missingSlots.IsEmpty()
+		done := err == nil && this.missingSlots.IsEmpty() && seenNextHighest
 		this.mutex.Unlock()
 
 		if done {
