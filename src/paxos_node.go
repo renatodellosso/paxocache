@@ -630,7 +630,11 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber 
 	if !ok {
 		// Unreserve the pending acceptance so we can backfill it
 		this.mutex.Lock()
-		delete(this.PendingAcceptances, slotNumber)
+		// Check ballot. Receiving a higher ballot might've caused us to overwrite the pending acceptance.
+		pending, exists := this.PendingAcceptances[slotNumber]
+		if exists && pending.Proposal.Ballot == slot.Ballot {
+			delete(this.PendingAcceptances, slotNumber)
+		}
 		this.mutex.Unlock()
 
 		return 0, errors.New("Ran out of time")
