@@ -521,11 +521,9 @@ func (this *PaxosNode[TOp, TRes]) ProposeNoOp() (uint64, error) {
 	return this.ProposeWithTimeout(ChosenSlotNoOp, nil, TIMEOUT)
 }
 
-// Returns (selected slot, error)
+// Returns (selected slot, error). Returns 0 for the slot number if there's an error.
 func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, val any, timeout time.Duration) (uint64, error) {
 	this.mutex.Lock()
-
-	slotNumber := this.HighestSlot + 1
 
 	if this.Leader != this.Id {
 		this.logger.Debug("Forwarding proposal to leader...", "type", slotType, "val", val, "timeout", timeout)
@@ -533,25 +531,35 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 		this.mutex.Unlock()
 		err := this.client.Propose(slotType, val)
 		
-		return slotNumber, err
+		return 0, err
 	}
 
+	// Only reserve a slot once we know we'll at least propose for that slot
+	slotNumber := this.HighestSlot + 1
+	this.HighestSlot++; // Ensure we don't repropose this slot even if our proposal fails
+
+	this.mutex.Unlock()
+	return this.proposeForSlotWithTimeout(slotNumber, slotType, val, timeout)
+}
+
+// Do not lock beforehand! Returns 0 for the slot number if there's an error.
+func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeout(slotNumber uint64, slotType ChosenSlotType, val any, timeout time.Duration) (uint64, error) {
 	this.logger.Debug("Proposing...", "slot", slotNumber, "type", slotType, "val", val, "timeout", timeout)
+
+	this.mutex.Lock()
 
 	if this.LeaderBallot == nil {
 		this.mutex.Unlock()
 		return 0, errors.New("Tried to propose with nil LeaderBallot!")
 	}
 
-	ballot := *this.LeaderBallot
-
+	var castedVal any
+	
 	slot := Slot[TOp]{
 		Number: slotNumber,
-		Ballot: ballot,
+		Ballot: *this.LeaderBallot,
 		Type:   slotType,
 	}
-
-	var castedVal any
 
 	switch slotType {
 	case ChosenSlotOperation:
@@ -624,16 +632,15 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 
 	this.logger.Debug("Something was chosen", "chosen", chosen, "type", slotType, "val", val, "slot", slotNumber, "equal", chosen.equal(slotType, castedVal))
 	if !chosen.equal(slotType, castedVal) {
-		// Something else was chosen try again if we have time left
+		// Something else was chosen, try again if we have time left
 		if timeout < 0 {
 			return 0, errors.New("Something else was chosen and no time was left to retry")
 		}
 
-		return this.ProposeWithTimeout(slotType, val, timeout)
+		return this.proposeForSlotWithTimeout(slotNumber, slotType, val, timeout)
 	}
 
-	// Success!
-	return slotNumber, nil
+	return chosen.Number, nil
 }
 
 func (this *PaxosNode[TOp, TRes]) GetState() TRes {
@@ -746,9 +753,20 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 		this.mutex.Unlock()
 
 		if done {
-			// Backfill requested successfully
-			break
+			// Backfill requested successfully. Do not continue to propose no ops for the missing slots
+			return
 		}
+	}
+
+	this.mutex.Lock()
+	// Technically this might be slightly different than the slice of slots we checked
+	toFill := this.missingSlots.ToSlice()
+	this.mutex.Unlock()
+
+	// Some slots are empty and no known node has them. Propose no-ops for those slots.
+	// This is safe because we can't establish a quorum containing only nodes missing those slots if a quorum previously accepted them.
+	for _, slot := range toFill {
+		go this.proposeForSlotWithTimeout(slot, ChosenSlotNoOp, nil, TIMEOUT)
 	}
 }
 
