@@ -535,22 +535,23 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 	}
 
 	// Only reserve a slot once we know we'll at least propose for that slot
-	slotNumber := this.HighestSlot + 1
-	this.HighestSlot++; // Ensure we don't repropose this slot even if our proposal fails
+	slotNumber := this.reserveSlot()
 
-	this.mutex.Unlock()
-	return this.proposeForSlotWithTimeout(slotNumber, slotType, val, timeout)
+	return this.proposeForSlotWithTimeoutAndUnlock(slotNumber, slotType, val, timeout, false)
 }
 
-// Do not lock beforehand! Returns 0 for the slot number if there's an error.
-func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeout(slotNumber uint64, slotType ChosenSlotType, val any, timeout time.Duration) (uint64, error) {
+// Lock beforehand! Will unlock itself though! Returns 0 for the slot number if there's an error. Set expectPending to true if we know that PendingAcceptances is filled with OUR acceptance.
+func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber uint64, slotType ChosenSlotType, val any, timeout time.Duration, expectPending bool) (uint64, error) {
 	this.logger.Debug("Proposing...", "slot", slotNumber, "type", slotType, "val", val, "timeout", timeout)
-
-	this.mutex.Lock()
 
 	if this.LeaderBallot == nil {
 		this.mutex.Unlock()
 		return 0, errors.New("Tried to propose with nil LeaderBallot!")
+	}
+
+	if _, ok := this.PendingAcceptances[slotNumber]; !expectPending && ok {
+		this.mutex.Unlock()
+		return 0, errors.New("Slot already has a pending acceptance!")
 	}
 
 	var castedVal any
@@ -637,10 +638,18 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeout(slotNumber uint64, s
 			return 0, errors.New("Something else was chosen and no time was left to retry")
 		}
 
-		return this.proposeForSlotWithTimeout(slotNumber, slotType, val, timeout)
+		this.mutex.Lock()
+		return this.proposeForSlotWithTimeoutAndUnlock(slotNumber, slotType, val, timeout, true)
 	}
 
 	return chosen.Number, nil
+}
+
+// Lock beforehand. Returns the reserved slot.
+func (this *PaxosNode[TOp, TRes]) reserveSlot() uint64 {
+	this.HighestSlot++; // Ensure we don't repropose this slot even if our proposal fails
+
+	return this.HighestSlot
 }
 
 func (this *PaxosNode[TOp, TRes]) GetState() TRes {
@@ -766,7 +775,10 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 	// Some slots are empty and no known node has them. Propose no-ops for those slots.
 	// This is safe because we can't establish a quorum containing only nodes missing those slots if a quorum previously accepted them.
 	for _, slot := range toFill {
-		go this.proposeForSlotWithTimeout(slot, ChosenSlotNoOp, nil, TIMEOUT)
+		go func() {
+			this.mutex.Lock()
+			this.proposeForSlotWithTimeoutAndUnlock(slot, ChosenSlotNoOp, nil, TIMEOUT, false)
+		}()
 	}
 }
 
