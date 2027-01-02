@@ -279,19 +279,28 @@ func (this *PaxosNode[TOp, TRes]) promiseBallot(ballot Ballot) (bool, error) {
 		return false, nil // Never promise a lower ballot
 	}
 
-	old := this.PromisedBallot
+	oldPromisedBallot := this.PromisedBallot
 	this.PromisedBallot = ballot
+	
+	oldLeader := this.Leader
+	oldLeaderBallot := this.LeaderBallot
+	
+	lostLeadership := this.LeaderBallot != nil && ballot.GreaterThan(*this.LeaderBallot)
+	if lostLeadership {
+		this.Leader = ""
+		this.LeaderBallot = nil
+	}
+
 	err := this.persistor.WriteSingleData(SingleData(&this.PaxosPersistentData))
 	if err != nil {
-		this.PromisedBallot = old
+		// Restore old leadership
+		this.PromisedBallot = oldPromisedBallot
+		this.Leader = oldLeader
+		this.LeaderBallot = oldLeaderBallot
 		return false, err
 	}
 
-	if this.LeaderBallot != nil && this.PromisedBallot.GreaterThan(*this.LeaderBallot) {
-		return true, nil
-	}
-
-	return false, nil
+	return lostLeadership, nil
 }
 
 // Returns (success, acceptances, promised ballot)
@@ -545,6 +554,13 @@ func (this *PaxosNode[TOp, TRes]) ProposeNoOp() (uint64, error) {
 func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, val any, timeout time.Duration) (uint64, error) {
 	this.mutex.Lock()
 
+	if this.Leader == "" {
+		this.logger.Debug("Cannot propose while we don't have a leader!", "type", slotType, "val", val, "timeout", timeout)
+		this.mutex.Unlock()
+		
+		return 0, errors.New("Cannot propose while we don't have a leader!")
+	}
+
 	if this.Leader != this.Id {
 		this.logger.Debug("Forwarding proposal to leader...", "type", slotType, "val", val, "timeout", timeout)
 
@@ -552,6 +568,13 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 		err := this.client.Propose(slotType, val)
 		
 		return 0, err
+	}
+	
+	if !this.isPhaseOneComplete(this.HighestSlot + 1) {
+		this.logger.Debug("Cannot propose while phase 1 is in progress...", "type", slotType, "val", val, "timeout", timeout)
+
+		this.mutex.Unlock()
+		return 0, errors.New("Cannot propose while phase 1 is in progress...")
 	}
 
 	// Only reserve a slot once we know we'll at least propose for that slot
