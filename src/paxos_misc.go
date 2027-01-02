@@ -83,20 +83,17 @@ func (this *Slot[T]) equal(other *Slot[T]) bool {
 		return false
 	}
 
-	var val any
-	switch other.Type {
-	case ChosenSlotOperation:
-		val = other.Operation
-	case ChosenSlotPoolChange:
-		val = *other.PoolChange
-	}
-
-	return this.ChosenSlot.equal(other.Type, val)
+	return this.ChosenSlot.equal(other.Type, other.val())
 }
  
 type PendingSlot[T comparable] struct {
 	Proposal Slot[T]
 	AcceptedBy mapset.Set[string]
+	ExpiresAt time.Time
+}
+
+func (this *PendingSlot[T]) isExpired() bool {
+	return this.ExpiresAt.Before(time.Now())
 }
 
 type ChosenSlot[T comparable] struct {
@@ -104,6 +101,17 @@ type ChosenSlot[T comparable] struct {
 	Type ChosenSlotType
 	Operation T `json:"Operation,omitempty"`
 	PoolChange *PoolChangeOp `json:"PoolChange,omitempty"`
+}
+
+func (this *ChosenSlot[T]) val() any {
+	switch this.Type {
+	case ChosenSlotOperation:
+		return this.Operation
+	case ChosenSlotPoolChange:
+		return *this.PoolChange
+	default:
+		return nil
+	}
 }
 
 func (this *ChosenSlot[T]) equal(slotType ChosenSlotType, val any) bool {

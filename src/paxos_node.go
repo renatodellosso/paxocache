@@ -214,6 +214,7 @@ func (this *PaxosNode[TOp, TRes]) TryTakeLeadership(timeout time.Duration) error
 	this.BallotPromisedBy = mapset.NewSet[string]()
 	this.PhaseOneAcceptances = make(map[uint64]Slot[TOp])
 	this.RecoveredSlots = mapset.NewSet[uint64]()
+	this.PendingAcceptances = make(map[uint64]PendingSlot[TOp])
 
 	this.logger.Debug("TryTakeLeadership", "id", this.Id, "partition", this.Partition, "ballot", this.LeaderBallot)
 
@@ -258,6 +259,14 @@ func (this *PaxosNode[TOp, TRes]) gainLeadership() {
 	this.persistor.WriteSingleData(SingleData(&this.PaxosPersistentData))
 }
 
+// Lock beforehand. Checks that the ballot we're using for leadership has been promised by a quorum
+func (this *PaxosNode[TOp, TRes]) isPhaseOneComplete(slot uint64) bool {
+	pool := this.GetPoolForSlot(slot)
+	
+	return pool != nil && pool.Intersect(this.BallotPromisedBy).Cardinality() >= this.quorumSize(slot)
+}
+
+// Lock beforehand
 func (this *PaxosNode[TOp, TRes]) IsLeader() bool {
 	return this.Leader == this.Id
 }
@@ -421,6 +430,7 @@ func (this *PaxosNode[TOp, TRes]) ReceivePromise(from string, ballot Ballot, suc
 		this.PendingAcceptances[num] = PendingSlot[TOp]{
 			Proposal:   val,
 			AcceptedBy: mapset.NewSet[string](),
+			ExpiresAt: time.Now().Add(TIMEOUT),
 		}
 		delete(this.PhaseOneAcceptances, num)
 		this.RecoveredSlots.Add(num)
@@ -559,7 +569,7 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber 
 		return 0, errors.New("Tried to propose with nil LeaderBallot!")
 	}
 
-	if _, ok := this.PendingAcceptances[slotNumber]; ok {
+	if pending, ok := this.PendingAcceptances[slotNumber]; ok && !pending.isExpired() {
 		this.mutex.Unlock()
 		return 0, errors.New("Slot already has a pending acceptance!")
 	}
@@ -609,20 +619,22 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber 
 		slot.PoolChange = &casted
 	}
 
-	this.PendingAcceptances[slotNumber] = PendingSlot[TOp]{
+	pending := PendingSlot[TOp]{
 		Proposal:   slot,
 		AcceptedBy: mapset.NewSet[string](),
+		// Technically slightly shorter than it should be, given we don't
+		ExpiresAt: time.Now().Add(timeout),
 	}
+	this.PendingAcceptances[slotNumber] = pending 
 
 	this.mutex.Unlock() // Unlock while call runs
 	go this.client.RequestAcceptance(slot)
 
 	// Wait for something to be committed in that slot
 	wait := INITIAL_POLL_DELAY
-	for timeout > 0 {
+	for !pending.isExpired() {
 		time.Sleep(wait)
 
-		timeout -= wait
 		wait *= 2
 
 		this.mutex.Lock()
@@ -638,26 +650,17 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber 
 	this.mutex.Unlock()
 
 	if !ok {
-		// Unreserve the pending acceptance so we can backfill it
-		this.mutex.Lock()
-		// Check ballot. Receiving a higher ballot might've caused us to overwrite the pending acceptance.
-		pending, exists := this.PendingAcceptances[slotNumber]
-		if exists && pending.Proposal.Ballot == slot.Ballot {
-			delete(this.PendingAcceptances, slotNumber)
-		}
-		this.mutex.Unlock()
-
 		return 0, errors.New("Ran out of time")
 	}
 
 	this.logger.Debug("Something was chosen", "chosen", chosen, "type", slotType, "val", val, "slot", slotNumber, "equal", chosen.equal(slotType, castedVal))
 	if retryWithHigherSlot && !chosen.equal(slotType, castedVal) {
 		// Something else was chosen, try again if we have time left
-		if timeout <= 0 {
+		if pending.isExpired() {
 			return 0, errors.New("Something else was chosen and no time was left to retry")
 		}
 
-		return this.ProposeWithTimeout(slotType, val, timeout)
+		return this.ProposeWithTimeout(slotType, val, time.Until(pending.ExpiresAt))
 	}
 
 	return chosen.Number, nil
@@ -794,8 +797,33 @@ func (this *PaxosNode[TOp, TRes]) requestSlotBackfill() {
 	// This is safe because we can't establish a quorum containing only nodes missing those slots if a quorum previously accepted them.
 	for _, slot := range toFill {
 		go func() {
+			var slotType ChosenSlotType = ChosenSlotNoOp
+			var val any = nil
+
 			this.mutex.Lock()
-			this.proposeForSlotWithTimeoutAndUnlock(slot, ChosenSlotNoOp, nil, TIMEOUT, false)
+			hasLeadership := this.IsLeader()
+			phaseOneComplete := this.isPhaseOneComplete(slot)
+			_, chosen := this.Chosen[slot]
+			pending, ok := this.PendingAcceptances[slot]
+
+			if chosen || !hasLeadership || !phaseOneComplete {
+				// No need or ability to backfill
+				this.mutex.Unlock()
+				return
+			}
+
+			if ok {
+				if !pending.isExpired() {
+					// Original proposal is still in flight, don't try again
+					this.mutex.Unlock()
+					return
+				}
+
+				slotType = pending.Proposal.Type
+				val = pending.Proposal.val()
+			}
+
+			this.proposeForSlotWithTimeoutAndUnlock(slot, ChosenSlotType(slotType), val, TIMEOUT, false)
 		}()
 	}
 }
@@ -806,7 +834,6 @@ func (this *PaxosNode[TOp, TRes]) periodicBackfill() {
 	defer ticker.Stop()
 
 	for {
-
 		select {
 		case <-this.done:
 			return
