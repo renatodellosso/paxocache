@@ -547,11 +547,11 @@ func (this *PaxosNode[TOp, TRes]) ProposeWithTimeout(slotType ChosenSlotType, va
 	// Only reserve a slot once we know we'll at least propose for that slot
 	slotNumber := this.reserveSlot()
 
-	return this.proposeForSlotWithTimeoutAndUnlock(slotNumber, slotType, val, timeout, false)
+	return this.proposeForSlotWithTimeoutAndUnlock(slotNumber, slotType, val, timeout, true)
 }
 
-// Lock beforehand! Will unlock itself though! Returns 0 for the slot number if there's an error. Set expectPending to true if we know that PendingAcceptances is filled with OUR acceptance.
-func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber uint64, slotType ChosenSlotType, val any, timeout time.Duration, expectPending bool) (uint64, error) {
+// Lock beforehand! Will unlock itself though! Returns 0 for the slot number if there's an error.
+func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber uint64, slotType ChosenSlotType, val any, timeout time.Duration, retryWithHigherSlot bool) (uint64, error) {
 	this.logger.Debug("Proposing...", "slot", slotNumber, "type", slotType, "val", val, "timeout", timeout)
 
 	if this.LeaderBallot == nil {
@@ -559,7 +559,7 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber 
 		return 0, errors.New("Tried to propose with nil LeaderBallot!")
 	}
 
-	if _, ok := this.PendingAcceptances[slotNumber]; !expectPending && ok {
+	if _, ok := this.PendingAcceptances[slotNumber]; ok {
 		this.mutex.Unlock()
 		return 0, errors.New("Slot already has a pending acceptance!")
 	}
@@ -651,14 +651,13 @@ func (this *PaxosNode[TOp, TRes]) proposeForSlotWithTimeoutAndUnlock(slotNumber 
 	}
 
 	this.logger.Debug("Something was chosen", "chosen", chosen, "type", slotType, "val", val, "slot", slotNumber, "equal", chosen.equal(slotType, castedVal))
-	if !chosen.equal(slotType, castedVal) {
+	if retryWithHigherSlot && !chosen.equal(slotType, castedVal) {
 		// Something else was chosen, try again if we have time left
-		if timeout < 0 {
+		if timeout <= 0 {
 			return 0, errors.New("Something else was chosen and no time was left to retry")
 		}
 
-		this.mutex.Lock()
-		return this.proposeForSlotWithTimeoutAndUnlock(slotNumber, slotType, val, timeout, true)
+		return this.ProposeWithTimeout(slotType, val, timeout)
 	}
 
 	return chosen.Number, nil
