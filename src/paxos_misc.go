@@ -68,10 +68,30 @@ func (this Ballot) GreaterThan(other Ballot) bool {
 	return this != other && !this.LessThan(other)
 }
 
+func (this Ballot) equal(other Ballot) bool {
+	return this.Number == other.Number && this.OwnerId == other.OwnerId
+}
+
 type Slot[T comparable] struct {
 	ChosenSlot[T]
 	// Highest ballot this slot was accepted with
 	Ballot Ballot
+}
+
+func (this *Slot[T]) equal(other *Slot[T]) bool {
+	if !this.Ballot.equal(other.Ballot) {
+		return false
+	}
+
+	var val any
+	switch other.Type {
+	case ChosenSlotOperation:
+		val = other.Operation
+	case ChosenSlotPoolChange:
+		val = *other.PoolChange
+	}
+
+	return this.ChosenSlot.equal(other.Type, val)
 }
  
 type PendingSlot[T comparable] struct {

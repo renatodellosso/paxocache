@@ -38,7 +38,7 @@ type PaxosNode[TOp comparable, TRes any] struct {
 	PhaseOneAcceptances map[uint64]Slot[TOp]
 	RecoveredSlots      mapset.Set[uint64]
 
-	// Acceptances currently pending
+	// Tracks proposals we're coordinating
 	PendingAcceptances map[uint64]PendingSlot[TOp]
 
 	ProcessOperation func(op TOp, prev TRes) TRes
@@ -316,6 +316,16 @@ func (this *PaxosNode[TOp, TRes]) ReceiveRequestAcceptance(from string, slot Slo
 	if this.PromisedBallot.GreaterThan(slot.Ballot) {
 		this.logger.Debug("ReceiveRequestAcceptance", "id", this.Id, "partition", this.Partition, "from", from, "ballot", slot.Ballot, "slot", slot, "success", false, "reason", "Promised higher ballot")
 		return false, this.PromisedBallot
+	}
+
+	if accepted, ok := this.Acceptances[slot.Number]; ok && accepted.Ballot == slot.Ballot {
+		// Check if we've already accepted this exact proposal. If so, it's an idempotent retry and we don't need to do anything
+		if !accepted.equal(&slot) {
+			this.logger.Debug("ReceiveRequestAcceptance", "id", this.Id, "partition", this.Partition, "from", from, "ballot", slot.Ballot, "slot", slot, "success", false, "reason", "Already accepted slot with the same ballot")
+			return false, this.PromisedBallot
+		}
+
+		return true, this.PromisedBallot
 	}
 
 	inPool, determinable := this.isInPool(slot.Number, this.Id)
